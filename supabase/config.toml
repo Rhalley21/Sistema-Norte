@@ -33,14 +33,14 @@ verify_jwt = false
 [functions.rotinas-agendadas]  # chamada pelo agendador (CRON_SECRET); a ação "status" é do Super Admin logado
 verify_jwt = false
 
+[functions.cobranca]           # aviso e retorno de pagamento do InfinitePay chegam SEM login (nada vale sem a verificação no InfinitePay); cada ação do Administrador e do Super Admin confere a sessão por dentro; a ação de sistema exige a chave de serviço; só liga com COBRANCA_ATIVA
+verify_jwt = false
+
 # ---- Funções que exigem login ----
 [functions.acesso-sem-email]
 verify_jwt = true
 
 [functions.assistente-ajuda]
-verify_jwt = true
-
-[functions.cobranca]           # cobrança por link: Administrador logado (e o Super Admin); só liga com o segredo COBRANCA_ATIVA
 verify_jwt = true
 
 [functions.enviar-email]       # usuário logado, ou outra função nossa com a chave de serviço

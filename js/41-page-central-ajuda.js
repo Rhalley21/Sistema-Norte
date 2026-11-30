@@ -42,7 +42,7 @@ const FAQ_CENTRAL = [
   },
   {
     p: 'Como dar acesso a quem não tem e-mail?',
-    r: 'Na tela Colaboradores, use "Criar acesso sem e-mail" no colaborador. O sistema cria um login e uma senha provisória, e a pessoa precisa trocar a senha no primeiro acesso.',
+    r: 'Na tela Colaboradores, abra o menu "⋯" na linha do colaborador e escolha "Criar acesso sem e-mail". O sistema cria um login e uma senha provisória, e a pessoa precisa trocar a senha no primeiro acesso.',
     k: ['email', 'sem', 'matricula', 'celular', 'provisoria', 'acesso', 'colaborador', 'login'],
   },
   {

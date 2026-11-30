@@ -531,7 +531,7 @@ test('a tela lista cada pessoa UMA vez, com todos os processos, o banco de talen
   assert.ok(!linhaDe('Carla').includes('Levar para a vaga…'), 'contratada: não dá pra levar');
   const opcoes = [...linhaDe('Bruno Lima').matchAll(/<option value="(\w+)">/g)].map((m) => m[1]);
   assert.deepEqual(opcoes, ['v1', 'v2'], 'só as vagas aprovadas e abertas');
-  assert.ok(html.includes('(3)'), 'contagem de pessoas (4 registros, 3 pessoas)');
+  assert.ok(html.includes('<span class="contagem">3</span>'), 'contagem de pessoas (4 registros, 3 pessoas)');
 });
 
 test('a tela filtra, mostra "n de m" e avisa quando não há vaga aprovada para levar ninguém', () => {
@@ -539,7 +539,9 @@ test('a tela filtra, mostra "n de m" e avisa quando não há vaga aprovada para 
   cenario(c, [P({ id: 'a', nome: 'Ana' }), P({ id: 'b', nome: 'Bruno' })], { requisicoes: [] });
   rodar(c, "_rsCadastroFiltro = { busca: 'bru', situacao: 'todas' };");
   const html = rodar(c, 'pageRS()');
-  assert.ok(html.includes('(1 de 2)') && html.includes('Bruno') && !html.includes('<b>Ana</b>'));
+  assert.ok(
+    html.includes('<span class="contagem">1 de 2</span>') && html.includes('Bruno') && !html.includes('<b>Ana</b>')
+  );
   assert.ok(html.includes('primeiro crie e aprove uma vaga'));
   assert.ok(!html.includes('Levar para a vaga…'), 'sem vaga disponível não há como levar');
   rodar(c, "filtrarCadastroRS('situacao', 'reprovada');");

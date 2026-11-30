@@ -62,14 +62,19 @@ function acoesPendentesRS({
   const acoes = [];
   const paraAprovar = (requisicoes || []).filter((r) => r.status === 'pendente').length;
   if (gestor && paraAprovar)
-    acoes.push({ chave: 'aprovar', total: paraAprovar, texto: `${paraAprovar} vaga(s) para aprovar`, vagaId: null });
+    acoes.push({
+      chave: 'aprovar',
+      total: paraAprovar,
+      texto: `${plural(paraAprovar, 'vaga')} para aprovar`,
+      vagaId: null,
+    });
   const novas =
     vagaSelecionadaId && candidaturasPendentes ? (candidaturasPendentes[vagaSelecionadaId] || []).length : 0;
   if (novas)
     acoes.push({
       chave: 'importar',
       total: novas,
-      texto: `${novas} candidatura(s) nova(s) pelo link para importar`,
+      texto: `${novas === 1 ? '1 candidatura nova' : `${novas} candidaturas novas`} pelo link para importar`,
       vagaId: vagaSelecionadaId,
     });
   const paraTriar = (candidatos || []).filter((c) => naVaga(c) && c.etapa === 'nova');
@@ -77,7 +82,7 @@ function acoesPendentesRS({
     acoes.push({
       chave: 'triar',
       total: paraTriar.length,
-      texto: `${paraTriar.length} candidato(s) para triar`,
+      texto: `${plural(paraTriar.length, 'candidato')} para triar`,
       vagaId: paraTriar[0].vagaId,
     });
   const recebidos = (videos || []).filter((v) => v.status === 'enviado').length;
@@ -87,7 +92,7 @@ function acoesPendentesRS({
     acoes.push({
       chave: 'videos',
       total: recebidos,
-      texto: `${recebidos} vídeo(s) recebido(s)`,
+      texto: `${recebidos === 1 ? '1 vídeo recebido' : `${recebidos} vídeos recebidos`}`,
       vagaId: alvo ? alvo.vagaId : null,
     });
   }
@@ -98,7 +103,7 @@ function acoesPendentesRS({
     acoes.push({
       chave: 'resultados',
       total: totalEntregas,
-      texto: `${totalEntregas} resultado(s) enviado(s) pelo candidato`,
+      texto: `${totalEntregas === 1 ? '1 resultado enviado' : `${totalEntregas} resultados enviados`} pelo candidato`,
       vagaId: alvo ? alvo.vagaId : null,
     });
   }
@@ -109,7 +114,7 @@ function acoesPendentesRS({
     acoes.push({
       chave: 'prova',
       total: semProva.length,
-      texto: `${semProva.length} vaga(s) sem a prova prática definida`,
+      texto: `${plural(semProva.length, 'vaga')} sem a prova prática definida`,
       vagaId: semProva[0].id,
     });
   const paraContratar = (candidatos || []).filter((c) => naVaga(c) && c.etapa === 'aprovado' && !c.convertidoEm);
@@ -117,7 +122,7 @@ function acoesPendentesRS({
     acoes.push({
       chave: 'contratar',
       total: paraContratar.length,
-      texto: `${paraContratar.length} aprovado(s) para contratar`,
+      texto: `${plural(paraContratar.length, 'aprovado')} para contratar`,
       vagaId: paraContratar[0].vagaId,
     });
   // Agenda: entrevistas de hoje, as que já passaram sem resultado e quem está em entrevista sem data.
@@ -393,7 +398,7 @@ function renderPendenciasRecrutamento() {
   });
   if (!acoes.length) return '';
   const e = escaparHtml;
-  return `<div class="card" style="border-left:3px solid var(--gold);">
+  return `<div class="card" style="">
     <h3 style="margin:0 0 4px;font-size:15px;">Recrutamento: o que fazer hoje</h3>
     <div class="small-muted" style="margin-bottom:10px;">Clique para ir direto à vaga onde resolver.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;">${acoes.map((a) => `<button class="btn btn-sm btn-ghost" onclick="irParaPendenciaRS('${a.chave}', ${a.vagaId ? `'${escaparParaOnclick(a.vagaId)}'` : 'null'})">${e(a.texto)} →</button>`).join('')}</div>

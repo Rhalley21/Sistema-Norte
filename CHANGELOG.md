@@ -3,6 +3,33 @@
 Registro de versões da própria plataforma (não confundir com o versionamento
 de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
+
+## v0.133.0 — Estrela-guia, fase 2: as telas principais
+
+- **Cabeçalho padrão de tela** (`cabecalhoTela`): grupo do menu, título, **uma frase** do que a tela faz e a **ação principal à direita** (Colaboradores, Ciclos, R&S — Recrutamento, NR1). No celular a ação desce para baixo da frase.
+- **Menu "⋯" por linha** (`menuAcoes`): em Colaboradores, Minha Equipe e R&S — Recrutamento, os 4 ou 5 botões que quebravam cada linha em três viraram um menu. Abre pelo teclado, fecha com Esc ou clicando fora, só um aberto por vez, e a lista não é cortada pela tabela. "Desligar", "Excluir" e "Anonimizar" aparecem em vermelho. Em R&S fica à vista só a ação principal ("Ver no processo" ou "Levar").
+- **Tabelas viram cartões no celular** (`tabela-responsiva`): nome em cima, ações no canto, os outros dados em linhas com rótulo. Antes a tabela rolava de lado e escondia as ações.
+- **Linguagem de gente**: saíram "Etapa 06", "critério de aceite do módulo Colaboradores — PRD Cap. 5", "pré-requisitos internos" e os "(s)" das pendências do recrutamento ("1 candidato para triar", "2 candidatos para triar"). Novo `plural()`.
+- **Colaboradores**: o aviso do plano virou uma linha discreta com medidor (vermelho só no limite); colunas Unidade e Setor juntas; o que falta para cadastrar aparece como lista curta, com a tela onde resolver.
+- **Ciclos**: situação com cor (azul andando, vermelho travado, verde com resultado), modelo do ciclo embaixo do nome, "Abrir novo ciclo" no cabeçalho.
+- **NR1**: sem emojis; responsável técnico numa linha só com "Trocar responsável"; "Nova campanha" no cabeçalho.
+- **Painel inicial**: título "Visão geral da empresa" com a data de hoje; primeiros passos mostram só o que falta (os concluídos ficam recolhidos numa linha); o cartão **"Dados de exemplo"** desceu para o fim do painel (ficava em cima dos números da empresa); aviso do teste grátis sem emoji e com plural certo.
+- **"Voltar" discreto**: virou um atalho de texto, não mais um botão com borda no topo de toda tela.
+- **Defeito corrigido**: "Gerar dados de teste" quebrava se a empresa tivesse apagado todas as ações do Banco de Ações. Agora as ações de fábrica (`bancoAcoesPadrao()`) são restauradas, e a consolidação de qualquer ciclo usa uma ação genérica em vez de quebrar.
+- **tests/visual-telas.test.js**: trava o cabeçalho, o menu "⋯", o plural, a ausência de linguagem de sistema nas telas e o defeito do Banco de Ações vazio (com prova de que o teste pega a falha).
+
+## v0.132.0 — Base visual "Estrela-guia"
+
+- **Cores da marca de verdade**: o sistema usava um azul genérico (a variável `--gold` tinha virado `#2563eb`). Agora o **azul-norte** do logo (`#092646`) é a cor principal e o **dourado-estrela** (`#cba228`) aparece só onde está o "norte": o próximo passo e a tela atual no menu. Fundo frio (`#f6f7f9`), linhas `#e4e8ee`, texto `#1b2433`.
+- **Títulos com serifa** (Source Serif 4), corpo em Inter; a Space Grotesk deixou de ser baixada.
+- **Marca d'água desligada**: invadia o conteúdo (no celular, por cima do título).
+- **Menu lateral azul-norte**, itens legíveis (sem caixa-alta miúda), tela atual marcada em dourado, sem os números internos (09, 11...); o logo fica num selo branco.
+- **Cartões mais calmos** (sem a mesma faixa azul em todos), botões e campos com cantos menores, **foco visível pelo teclado** com contorno dourado, etiquetas e cabeçalhos de tabela sem letra de código nem caixa-alta, linhas de tabela mais espaçadas.
+- **Um sininho só** (antes havia dois), **sem "Voltar" na tela inicial**, e no celular o topo não empilha mais itens soltos.
+- **Primeiros passos**: o próximo passo vem destacado em dourado ("próximo passo").
+- **Acessibilidade**: o cinza secundário foi escurecido (`#616a7c`) para manter 4,5:1 sobre os fundos novos; o teste de contraste passou a seguir variáveis e cobre as cores novas.
+- **tests/visual-base.test.js**: trava as decisões (marca d'água, texto branco só no menu, cores, fonte, um sininho, "Voltar", dourado só no próximo passo, foco).
+
 ## v0.131.0 — Cobrança por link de pagamento (LIGADA) e fim da fidelidade
 O teste grátis continua **sem cartão**. No fim dos 7 dias (8º dia) a pessoa recebe o link de pagamento do plano dela e paga se quiser continuar; **nada é cobrado automaticamente**. A **implantação é combinada por WhatsApp e fica fora do sistema**: o primeiro pagamento é só a mensalidade (R$ 297 / 597 / 997), e o link de cada plano cobra exatamente isso. Guia, ordem para ligar e teste real: docs/COBRANCA.md.
 - **Sem fidelidade**: só os valores normais. Saiu o seletor "Mês a mês / Fidelidade 12 meses", os preços riscados e a pergunta do FAQ nas duas páginas de planos, o desconto de "cliente atual" da tela Pagamento e o texto do assistente. Os Termos de Uso **não foram alterados** (texto jurídico: vão para o advogado).
@@ -12,6 +39,8 @@ O teste grátis continua **sem cartão**. No fim dos 7 dias (8º dia) a pessoa r
 - **Telas**: bloco na tela Pagamento (escolher, trocar, cancelar, pagar), botão "Pagar agora e continuar" na entrada depois do fim do teste, e situação da cobrança com "Confirmar pagamento" no Super Admin. O botão antigo "Marcar como pagante" some enquanto houver assinatura pendente. Se o servidor ainda não estiver pronto, o bloco **não aparece** (sem mensagem de erro para o cliente).
 - **Ciclo mensal automático**: depois do primeiro pagamento a assinatura tem vencimento todo mês. A rotina diária avisa 3 dias antes (com o link de mensalidade), no dia e 3 dias depois (com a data da suspensão); marca "em atraso" e, com 7 dias de atraso, **suspende o acesso sozinha** (dados guardados), reenviando o aviso de suspensão se o e-mail falhar (até 14 dias). Confirmar o pagamento (Super Admin) sobe o vencimento um mês no mesmo dia, aceita pagamento adiantado (3 dias) e só devolve o acesso a quem foi suspenso pela cobrança. Quem cancela depois de pagar mantém o acesso até o fim do período pago, e então o acesso é encerrado sozinho.
 - **Ligada**: `cobrancaAtiva: true` no `ambiente.js`; no servidor ainda precisa do segredo `COBRANCA_ATIVA` = `true`.
+- **Confirmação automática pelo InfinitePay (Checkout Integrado)**: a função `cobranca` cria, por API, **um link por empresa e por ciclo** (código de pedido aleatório; primeiro pagamento só cartão, mensalidade cartão ou Pix; INETRIS absorve a taxa à vista), recebe o **aviso de pagamento** e a volta do cliente (**pagamento-retorno.html**) e **confere cada pagamento na verificação do InfinitePay** (valor, forma, pedido, transação nunca repetida) antes de confirmar, porque o aviso deles não tem assinatura. Divergência, estorno, pagamento duplicado ou em assinatura cancelada: registra e avisa a equipe, sem desfazer nada sozinho. Pagamento confirmado: e-mail à equipe (com a transação) e comprovante ao Administrador; no Super Admin, o último pagamento de cada empresa; relatório mensal para o contador (`sql/relatorios/pagamentos-do-mes.sql`). A função `cobranca` passa a ser **pública** (Verify JWT desligado, agora 8 funções públicas): cada ação confere quem chama. Sem as chaves do InfinitePay, tudo continua pelos links fixos (plano B, confirmação manual).
+- **sql/47-cobrancas-infinitepay.sql**: tabela `cobrancas` (uma por empresa, ciclo, vencimento e valor), só o servidor escreve.
 - **`scripts/gerar-sql-links.py`**: gera o SQL dos links e **recusa** o link cujo valor, escrito no fim do endereço, não é o esperado para o plano.
 - Corrigido de passagem: o endereço padrão do site nos e-mails da rotina era o do ambiente de testes antigo.
 

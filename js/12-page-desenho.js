@@ -239,7 +239,7 @@ function renderSugestoesBanco(cargo) {
       }
     </div>`;
   return `
-    <div class="card" style="border-left:3px solid var(--gold);">
+    <div class="card" style="">
       <h3>Sugestões do Banco de Inteligência <small>Baseadas na família "${escaparHtml(cargo.familia)}" — revise e confirme antes de aplicar (RN028)</small></h3>
       <div class="notice">Estas sugestões ainda NÃO fazem parte do cargo. Desmarque o que não fizer sentido e clique em "Aplicar selecionadas" — nada é adicionado automaticamente.</div>
       ${grupo('Competências sugeridas (referência)', 'competencias', s.competencias)}

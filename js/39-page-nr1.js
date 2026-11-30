@@ -375,7 +375,7 @@ function renderMinhasPesquisasNr1() {
   );
   if (!ativas.length) return '';
   return `
-    <div class="card" style="border-left:3px solid var(--gold);">
+    <div class="card" style="">
       <h3>Minhas pesquisas <small>sua resposta é sempre anônima — ninguém vê o que você respondeu individualmente</small></h3>
       ${ativas
         .map((c) => {
@@ -1222,12 +1222,18 @@ function pageNr1() {
   const souGestor = ['owner', 'rh'].includes(meuPapelReal);
 
   return `
-    <div class="page-head">
-      <div class="eyebrow">Segurança e saúde no trabalho</div>
-      <h1>NR1 — Riscos Psicossociais</h1>
-      <p class="page-desc">Avalia as condições e a organização do trabalho — nunca diagnostica ou classifica uma pessoa. As respostas das campanhas são sempre anônimas.</p>
-      ${souGestor ? '<div class="notice info" style="margin-top:10px;">⚠️ Ferramenta pronta para uso interno/testes. O conteúdo das perguntas e as regras de anonimato ainda precisam de validação por um profissional de SST antes de publicar uma campanha com um cliente real.</div>' : ''}
-    </div>
+    ${cabecalhoTela({
+      grupo: 'Segurança e saúde no trabalho',
+      titulo: 'NR1 — Riscos Psicossociais',
+      frase:
+        'Avalia as condições e a organização do trabalho, nunca uma pessoa. As respostas das campanhas são sempre anônimas.',
+      acoes: souGestor
+        ? `<button class="btn btn-primary" onclick="${_nr1NovaCampanhaAberta ? '' : "document.getElementById('nr1-campanhas')?.scrollIntoView({behavior:'smooth',block:'start'});"}abrirNovaCampanha()">${_nr1NovaCampanhaAberta ? 'Fechar nova campanha' : 'Nova campanha'}</button>`
+        : '',
+      extra: souGestor
+        ? '<div class="notice info"><b>Antes de usar com um cliente:</b> as perguntas e as regras de anonimato ainda precisam ser validadas por um profissional de SST.</div>'
+        : '',
+    })}
 
     ${renderMinhasPesquisasNr1()}
 
@@ -1239,9 +1245,12 @@ function pageNr1() {
       <h3>Responsável técnico (SST) <small>obrigatório para publicar qualquer campanha</small></h3>
       ${
         temSst
-          ? `<div class="notice info">✅ <b>${escaparHtml(state.nr1.sst.nome)}</b>${state.nr1.sst.contato ? ` · ${escaparHtml(state.nr1.sst.contato)}` : ''}</div>
-         <button class="btn btn-ghost btn-sm" style="margin-top:8px;" onclick="state.nr1.sst=null;render();">Remover / trocar responsável</button>`
-          : `<div class="notice info">⚠️ Sem responsável técnico nomeado — a publicação de campanhas está bloqueada.</div>
+          ? `<div class="linha-responsavel">
+              <span class="pill pill-alavancar">Definido</span>
+              <span><b>${escaparHtml(state.nr1.sst.nome)}</b>${state.nr1.sst.contato ? `<span class="small-muted"> · ${escaparHtml(state.nr1.sst.contato)}</span>` : ''}</span>
+              <button class="btn btn-ghost btn-sm" onclick="state.nr1.sst=null;render();">Trocar responsável</button>
+            </div>`
+          : `<div class="notice lock">Sem responsável técnico, nenhuma campanha pode ser publicada.</div>
          <div class="grid2" style="margin-top:10px;">
            <div class="field"><label>Nome</label><input id="nr1_sst_nome" type="text" placeholder="Nome do profissional/serviço de SST"></div>
            <div class="field"><label>Contato</label><input id="nr1_sst_contato" type="text" placeholder="E-mail ou telefone"></div>
@@ -1250,10 +1259,9 @@ function pageNr1() {
       }
     </div>
 
-    <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-        <h3 style="margin:0;">Campanhas</h3>
-        <button class="btn btn-primary btn-sm" onclick="abrirNovaCampanha()">Nova campanha</button>
+    <div class="card" id="nr1-campanhas">
+      <div class="card-topo">
+        <h3>Campanhas</h3>
       </div>
       ${
         _nr1NovaCampanhaAberta

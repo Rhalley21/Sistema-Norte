@@ -64,17 +64,22 @@ function pageCiclos() {
   const dataPadraoPrazo = dataLocalISO(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000));
 
   return `
-    <div class="page-head">
-      <div class="eyebrow">Etapa 07 · Ciclo NORTE</div>
-      <h1>Ciclos de Avaliação</h1>
-      <p class="page-desc">Fluxo sequencial: o Colaborador faz a autoavaliação e envia para o Líder Direto; o Líder avalia e envia para o RH; o RH avalia e consolida o veredito final. Pesos: Colaborador 25%, Líder 50%, RH 25%.</p>
-      <button class="btn btn-ghost btn-sm" onclick="atualizarDadosAoVivo()">↻ Atualizar</button>
-    </div>
+    ${cabecalhoTela({
+      grupo: 'Ciclo NORTE',
+      titulo: 'Ciclos de Avaliação',
+      frase:
+        'Cada ciclo passa por três mãos: a pessoa se autoavalia, o líder avalia e o RH fecha o resultado (pesos 25%, 50% e 25%).',
+      acoes: `<button class="btn btn-ghost" onclick="atualizarDadosAoVivo()">↻ Atualizar</button>${
+        souAdminOuRh && semCicloAberto.length
+          ? `<button class="btn btn-primary" onclick="document.getElementById('abrir-ciclo').scrollIntoView({behavior:'smooth',block:'start'});setTimeout(()=>document.getElementById('cy_colab')?.focus(),350);">Abrir novo ciclo</button>`
+          : ''
+      }`,
+    })}
 
     ${
       souAdminOuRh
         ? `
-    <div class="card">
+    <div class="card" id="abrir-ciclo">
       <h3>Abrir novo ciclo</h3>
       ${
         semCicloAberto.length
@@ -95,7 +100,7 @@ function pageCiclos() {
       </div>
       <button class="btn btn-primary" onclick="abrirNovoCiclo()">Abrir ciclo de avaliação</button>
       `
-          : '<div class="empty">Todos os colaboradores elegíveis já possuem ciclo em andamento, ou nenhum colaborador está apto — pré-requisitos internos de abertura de ciclo.</div>'
+          : '<p class="small-muted" style="margin:0;">Ninguém disponível para um ciclo novo agora: todos já estão num ciclo em andamento ou ainda falta completar o cadastro (cargo, setor e gestor) em Colaboradores.</p>'
       }
     </div>
     `
@@ -214,7 +219,16 @@ function reabrirCiclo(cicloId) {
 }
 function renderCiclosTableInteractive(lista) {
   const ETAPA_LABEL = { colaborador: 'Aguardando Colaborador', lider: 'Aguardando Líder', rh: 'Aguardando RH' };
-  return `<table><thead><tr><th>Colaborador</th><th>Estado</th><th>Modelo</th><th>Etapa atual</th><th></th></tr></thead><tbody>
+  // cor da situação: andando (azul), travado (vermelho), com resultado (verde), o resto neutro
+  const pillDoEstado = (estado) =>
+    estado === 'Pendência de Avaliador'
+      ? 'pill-iniciar'
+      : estado === 'Aberto' || estado === 'Em Consolidação'
+        ? 'pill-norte'
+        : estado === 'Diagnóstico Gerado' || estado === 'PDI Gerado' || estado === 'Concluído'
+          ? 'pill-alavancar'
+          : 'pill-neutral';
+  return `<table class="tabela-responsiva"><thead><tr><th>Colaborador</th><th>Situação</th><th>Onde está</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody>
     ${lista
       .map((c) => {
         const p = state.colaboradores.find((x) => x.id === c.colaboradorId);
@@ -222,11 +236,10 @@ function renderCiclosTableInteractive(lista) {
         const pendente = c.estado === 'Pendência de Avaliador';
         const aoVivo = c.tipoAvaliacao === 'ao_vivo';
         return `<tr>
-        <td><b>${p ? escaparHtml(p.nome) : '—'}</b>${c.extraordinario ? ' <span class="tag" style="background:var(--gold-soft);color:var(--gold);">Extraordinário</span>' : ''}</td>
-        <td><span class="pill ${pendente ? 'pill-iniciar' : 'pill-neutral'}">${c.estado}</span></td>
-        <td class="small-muted">${aoVivo ? 'Ao Vivo' : 'Assíncrono'}</td>
-        <td class="small-muted">${aoVivo ? (emAndamento ? 'Sessão presencial' : '—') : emAndamento || pendente ? ETAPA_LABEL[c.etapa || 'colaborador'] : '—'}</td>
-        <td><button class="btn btn-sm" onclick="abrirCiclo('${c.id}')">Abrir ciclo →</button></td>
+        <td class="col-principal celula-pessoa"><b>${p ? escaparHtml(p.nome) : '—'}</b><span>${aoVivo ? 'Ao vivo' : 'Em 3 etapas'}${c.extraordinario ? ' · extraordinário' : ''}</span></td>
+        <td data-rotulo="Situação"><span class="pill ${pillDoEstado(c.estado)}">${c.estado}</span></td>
+        <td class="small-muted" data-rotulo="Onde está">${aoVivo ? (emAndamento ? 'Sessão presencial' : '—') : emAndamento || pendente ? ETAPA_LABEL[c.etapa || 'colaborador'] : '—'}</td>
+        <td class="col-acoes"><div class="acoes-linha"><button class="btn btn-sm" onclick="abrirCiclo('${c.id}')">Abrir ciclo →</button></div></td>
       </tr>`;
       })
       .join('')}
@@ -359,7 +372,7 @@ function renderNotaTransicaoGestor(ciclo) {
   const souGestorAnterior = meuPapelReal === 'lider' && ciclo.gestorAnteriorTransicao === meuPerfilId;
   if (!souGestorAnterior && !ciclo.notaTransicaoGestorAnterior) return '';
   return `
-    <div class="card" style="border-left:3px solid var(--gold);">
+    <div class="card" style="">
       <h3>Nota de transição do gestor anterior <small>Não vinculante — não entra no cálculo da avaliação</small></h3>
       ${
         ciclo.notaTransicaoGestorAnterior
@@ -872,7 +885,17 @@ function consolidarCiclo(cicloId) {
     const acoesCompat = porCompetencia.length
       ? porCompetencia
       : state.bancoAcoes.filter((a) => a.pilares.includes(item.pilar));
-    const acao = acoesCompat[Math.floor(Math.random() * acoesCompat.length)] || state.bancoAcoes[0];
+    let acao = acoesCompat[Math.floor(Math.random() * acoesCompat.length)] || state.bancoAcoes[0];
+    // Banco de Ações vazio (a empresa apagou todas): em vez de quebrar a consolidação, sugere uma ação genérica que o
+    // RH ajusta depois na tela do PDI.
+    if (!acao) {
+      acao = {
+        titulo: 'Plano de desenvolvimento combinado com o gestor',
+        categoria: 'Prática',
+        prazoSugerido: '60 dias',
+        pilares: [item.pilar],
+      };
+    }
     return {
       indicador: item.nome,
       pilar: item.pilar,
@@ -1036,7 +1059,7 @@ function diagnosticoSummaryHTML(ciclo) {
 function renderCardReuniaoFeedback(ciclo) {
   const rf = ciclo.reuniaoFeedback || { realizada: false, data: '', notas: '' };
   return `
-    <div class="card" style="${rf.realizada ? '' : 'border-left:3px solid var(--gold);'}">
+    <div class="card" style="${rf.realizada ? '' : ''}">
       <h3>Reunião de feedback <small>Etapa da jornada entre a Avaliação e a construção do PDI (Cap. 9.3/9.4)</small></h3>
       ${
         rf.realizada

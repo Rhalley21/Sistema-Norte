@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Pagamento — INETRIS</title>
+    <script src="ambiente.js"></script>
+    <style>
+      :root {
+        --navy: #092646;
+        --gold: #cba228;
+        --blue: #2563eb;
+        --muted: #5b6472;
+        --bg: #f5f7fa;
+        --card: #ffffff;
+        --line: #e5e7eb;
+        --ok: #1f7a5c;
+        --alerta: #b3443f;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b1220;
+          --card: #121c30;
+          --navy: #f2f5fa;
+          --muted: #9aa7bd;
+          --line: #243049;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+        background: var(--bg);
+        color: var(--navy);
+        font-family:
+          Inter,
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+      main {
+        width: 100%;
+        max-width: 460px;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 32px 26px;
+        text-align: center;
+        box-shadow: 0 8px 30px rgba(9, 38, 70, 0.08);
+      }
+      .marca {
+        font-weight: 700;
+        letter-spacing: 3px;
+        font-size: 15px;
+        margin-bottom: 22px;
+      }
+      .selo {
+        width: 64px;
+        height: 64px;
+        border-radius: 50%;
+        margin: 0 auto 16px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 30px;
+        color: #fff;
+        background: var(--muted);
+      }
+      .selo.ok {
+        background: var(--ok);
+      }
+      .selo.alerta {
+        background: var(--alerta);
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0 0 8px;
+      }
+      p {
+        color: var(--muted);
+        line-height: 1.55;
+        margin: 0 0 14px;
+        font-size: 15px;
+      }
+      .botao {
+        display: inline-block;
+        margin: 6px 4px 0;
+        padding: 12px 22px;
+        border-radius: 10px;
+        font-weight: 600;
+        text-decoration: none;
+        background: var(--blue);
+        color: #fff;
+      }
+      .botao.claro {
+        background: transparent;
+        color: var(--blue);
+        border: 1px solid var(--line);
+      }
+      [hidden] {
+        display: none !important;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="marca">INETRIS</div>
+      <div id="selo" class="selo" aria-hidden="true">…</div>
+      <h1 id="titulo">Confirmando o seu pagamento</h1>
+      <p id="texto">Só um instante: estamos conferindo o pagamento com o InfinitePay.</p>
+      <div id="acoes" hidden>
+        <a id="entrar" class="botao" href="app.html">Entrar no sistema</a>
+        <a id="comprovante" class="botao claro" href="#" target="_blank" rel="noopener noreferrer" hidden>
+          Ver o comprovante
+        </a>
+        <a
+          id="whatsapp"
+          class="botao claro"
+          href="https://wa.me/558999857062?text=Ol%C3%A1!%20Tenho%20uma%20d%C3%BAvida%20sobre%20o%20pagamento%20do%20INETRIS."
+          target="_blank"
+          rel="noopener noreferrer"
+          hidden
+        >
+          Falar no WhatsApp
+        </a>
+      </div>
+    </main>
+    <script>
+      // O InfinitePay traz o cliente de volta para cá depois do pagamento, com os dados da transação no endereço (order_nsu,
+      // transaction_nsu, slug, receipt_url). Esta página NÃO decide nada: manda esses dados para o servidor, que confere o pagamento
+      // no próprio InfinitePay. Nada do endereço é escrito na página como HTML.
+      const PARAMETROS = new URLSearchParams(window.location.search);
+      const LIMITE_DE_TENTATIVAS = 6;
+      const ESPERA_ENTRE_TENTATIVAS_MS = 5000;
+
+      function mostrar(estado, titulo, texto) {
+        const selo = document.getElementById('selo');
+        selo.className = 'selo' + (estado === 'ok' ? ' ok' : estado === 'alerta' ? ' alerta' : '');
+        selo.textContent = estado === 'ok' ? '✓' : estado === 'alerta' ? '!' : '…';
+        document.getElementById('titulo').textContent = titulo;
+        document.getElementById('texto').textContent = texto;
+      }
+      function comprovanteSeguro() {
+        const url = (PARAMETROS.get('receipt_url') || '').trim();
+        return /^https:\/\/[^\s"'<>]+$/.test(url) ? url : '';
+      }
+      function mostrarAcoes({ comprovante, whatsapp }) {
+        document.getElementById('acoes').hidden = false;
+        const c = document.getElementById('comprovante');
+        const url = comprovanteSeguro();
+        if (comprovante && url) {
+          c.href = url;
+          c.hidden = false;
+        }
+        document.getElementById('whatsapp').hidden = !whatsapp;
+      }
+      async function conferir() {
+        const amb = window.NORTE_AMBIENTE || {};
+        const corpo = {
+          action: 'retorno',
+          order_nsu: PARAMETROS.get('order_nsu') || '',
+          transaction_nsu: PARAMETROS.get('transaction_nsu') || '',
+          slug: PARAMETROS.get('slug') || '',
+          receipt_url: comprovanteSeguro(),
+        };
+        if (!corpo.order_nsu || !corpo.transaction_nsu || !corpo.slug) return 'desconhecido';
+        try {
+          const resp = await fetch(`${amb.supabaseUrl}/functions/v1/cobranca`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${amb.anonKey}`,
+              apikey: amb.anonKey,
+            },
+            body: JSON.stringify(corpo),
+          });
+          const j = await resp.json();
+          return j && typeof j.estado === 'string' ? j.estado : 'pendente';
+        } catch (_) {
+          return 'pendente';
+        }
+      }
+      async function iniciar() {
+        for (let tentativa = 1; tentativa <= LIMITE_DE_TENTATIVAS; tentativa++) {
+          const estado = await conferir();
+          if (estado === 'confirmado') {
+            mostrar(
+              'ok',
+              'Pagamento confirmado!',
+              'Recebemos o seu pagamento e o seu acesso está liberado. Obrigado por continuar com o INETRIS.'
+            );
+            mostrarAcoes({ comprovante: true, whatsapp: false });
+            return 'confirmado';
+          }
+          if (estado === 'divergente') {
+            mostrar(
+              'alerta',
+              'Precisamos conferir o seu pagamento',
+              'Não conseguimos confirmar o pagamento automaticamente. Nossa equipe já foi avisada e vai resolver com você. Se preferir, fale com a gente.'
+            );
+            mostrarAcoes({ comprovante: true, whatsapp: true });
+            return 'divergente';
+          }
+          if (estado === 'desconhecido') {
+            mostrar(
+              'alerta',
+              'Não encontramos este pagamento',
+              'O endereço está incompleto ou já não vale. Se você acabou de pagar, não se preocupe: o seu pagamento é confirmado sozinho em alguns minutos. Qualquer dúvida, fale com a gente.'
+            );
+            mostrarAcoes({ comprovante: false, whatsapp: true });
+            return 'desconhecido';
+          }
+          // pendente: o InfinitePay às vezes demora alguns segundos para aprovar
+          mostrar(
+            'espera',
+            'Confirmando o seu pagamento',
+            'Ainda estamos aguardando a aprovação do InfinitePay. Isso costuma levar poucos segundos.'
+          );
+          if (tentativa < LIMITE_DE_TENTATIVAS) await new Promise((r) => setTimeout(r, ESPERA_ENTRE_TENTATIVAS_MS));
+        }
+        mostrar(
+          'espera',
+          'Pagamento em análise',
+          'Ainda não recebemos a aprovação. Se você já pagou, fique tranquilo: o sistema confirma sozinho e avisamos por e-mail. Você pode fechar esta página.'
+        );
+        mostrarAcoes({ comprovante: true, whatsapp: true });
+        return 'pendente';
+      }
+      window.resultadoRetorno = iniciar(); // a promessa fica exposta só para os testes conferirem o desfecho
+    </script>
+  </body>
+</html>

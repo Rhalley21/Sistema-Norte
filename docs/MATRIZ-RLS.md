@@ -13,6 +13,7 @@ Legenda: **papel** = a regra olha o papel de quem acessa (Administrador, RH, lí
 | `banco_acoes` | **só servidor** | todas as permissões da API foram revogadas |
 | `cargos` | **só servidor** | todas as permissões da API foram revogadas |
 | `chamados_suporte` | RLS ligado | ler: `empresa ve os proprios chamados` → só empresa/dono<br>alterar: `super admin atualiza qualquer chamado` → papel<br>ler: `super admin ve todos os chamados` → papel<br>criar: `usuario cria chamado para a propria empresa` → só empresa/dono (exceção documentada) |
+| `cobrancas` | RLS ligado | ler: `cobrancas_le_dono` → papel<br>ler: `cobrancas_le_super` → papel |
 | `codigos_licenca_empresa` | RLS ligado | tudo: `so super admin mexe em codigos de licenca` → papel |
 | `colaboradores` | **só servidor** | todas as permissões da API foram revogadas |
 | `convites` | RLS ligado | apagar: `convites_apaga` → papel<br>alterar: `convites_atualiza` → papel<br>criar: `convites_cria` → papel<br>ler: `convites_le` → papel |

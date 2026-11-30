@@ -129,6 +129,10 @@ async function gerarDadosTeste() {
   // Os indicadores padrão de T e E já vêm pré-carregados automaticamente
   // (garantirIndicadoresPadraoCultura) — não precisa duplicar aqui.
 
+  // Banco de Ações vazio (a empresa apagou todas as ações): o PDI dos ciclos de exemplo precisa de ações para ser
+  // gerado, então restauramos as que vêm de fábrica.
+  if (!state.bancoAcoes?.length) state.bancoAcoes = bancoAcoesPadrao();
+
   // 4) Cargos — 7 cargos variados da Base CBO, todos publicados com
   // indicadores do Banco de Inteligência.
   const codigosEscolhidos = ['2524-05', '1414-05', '2522-05', '3542-05', '5211-10', '4110-05', '3542-15'];

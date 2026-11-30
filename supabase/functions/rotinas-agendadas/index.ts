@@ -294,7 +294,7 @@ function corpoMensalidade(dias: number, d: DadosMensalidade): string {
           ? `A mensalidade de ${empresa}, vencida em ${escaparHtml(d.vencimento)}, ainda não foi paga. Para evitar a suspensão do acesso (em <b>${escaparHtml(d.suspensao)}</b>), pague pelo link.`
           : `O acesso de ${empresa} foi suspenso por falta de pagamento da mensalidade vencida em ${escaparHtml(d.vencimento)}. <b>Seus dados continuam guardados</b> e o acesso volta assim que o pagamento for confirmado.`;
   const pagar = d.link
-    ? `<p>Pague <b>${escaparHtml(d.mensalidade)}</b> pelo cartão: <a href="${escaparHtml(d.link)}">pagar agora</a>.</p>
+    ? `<p>Pague <b>${escaparHtml(d.mensalidade)}</b> pelo cartão ou Pix: <a href="${escaparHtml(d.link)}">pagar agora</a>.</p>
 <p>Depois de pagar, a confirmação pode levar algumas horas. Se você já pagou, desconsidere este aviso.</p>`
     : `<p>Para pagar, <a href="${escaparHtml(d.whatsapp)}">fale com a gente no WhatsApp</a> e enviaremos o link de pagamento (${escaparHtml(d.mensalidade)}).</p>`;
   return `<p>Olá, ${escaparHtml(d.nomePessoa || '')}!</p>
@@ -453,6 +453,27 @@ async function avisosDoTeste(admin: Banco, enviar: Enviar, agora: number, links:
   return { enviados, jaEnviados, resumoEnviado };
 }
 
+// O link de pagamento da empresa neste ciclo. A função "cobranca" cria (ou devolve) o link PRÓPRIO dela no InfinitePay, com o código
+// do pedido dentro, para o pagamento ser conferido e confirmado sozinho. Se a função ou o InfinitePay falharem, vale o link FIXO do
+// plano (e aí a confirmação é manual no Super Admin). Qualquer coisa que não seja um link https é descartada.
+async function linkDaCobranca(admin: Banco, empresaId: string, plano: string, tipo: string): Promise<string | null> {
+  try {
+    const resp = await fetch(`${Deno.env.get('SUPABASE_URL')}/functions/v1/cobranca`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')}` },
+      body: JSON.stringify({ action: 'garantir_cobranca', empresa_id: empresaId }),
+    });
+    if (resp.ok) {
+      const j = await resp.json();
+      if (j && typeof j.link === 'string' && /^https:\/\/[^\s"'<>]+$/.test(j.link)) return j.link;
+    }
+  } catch (_) {
+    /* sem a função: cai no link fixo */
+  }
+  const { data } = await admin.from('links_pagamento').select('url').eq('plano', plano).eq('tipo', tipo).maybeSingle();
+  return data && /^https:\/\//.test(String(data.url)) ? String(data.url) : null;
+}
+
 // 4b) Cobrança por link: no fim do teste a assinatura passa a aguardar o pagamento e o Administrador recebe o link do plano
 // (3 e 1 dia antes, no dia, e 2 dias depois). Nada é cobrado sozinho: quem não paga fica com o acesso pausado e os dados guardados.
 async function avisosDeCobranca(admin: Banco, enviar: Enviar, agora: number, whatsapp: string, emailEquipe: string) {
@@ -493,8 +514,7 @@ async function avisosDeCobranca(admin: Banco, enviar: Enviar, agora: number, wha
     const { data: donos } = await admin.from('perfis').select('nome, email').eq('empresa_id', a.empresa_id).eq('papel', 'owner').eq('desativado', false);
     const { data: empresa } = await admin.from('empresas').select('nome_fantasia, is_pagante').eq('id', a.empresa_id).maybeSingle();
     if (empresa && empresa.is_pagante) continue; // já é cliente (por exemplo, marcado à mão pelo Super Admin): não cobra de novo
-    const { data: linhaLink } = await admin.from('links_pagamento').select('url').eq('plano', a.plano).eq('tipo', 'primeira').maybeSingle();
-    const link = linhaLink && /^https:\/\//.test(String(linhaLink.url)) ? String(linhaLink.url) : null;
+    const link = await linkDaCobranca(admin, a.empresa_id, a.plano, 'primeira');
     if (!link) semLink.add(String(a.plano));
     let algum = false;
     for (const d of (donos || []).filter((x: { email: string | null }) => x.email)) {
@@ -576,8 +596,7 @@ async function avisosDeMensalidade(admin: Banco, enviar: Enviar, agora: number, 
     }
     const { data: donos } = await admin.from('perfis').select('nome, email').eq('empresa_id', a.empresa_id).eq('papel', 'owner').eq('desativado', false);
     const { data: empresa } = await admin.from('empresas').select('nome_fantasia').eq('id', a.empresa_id).maybeSingle();
-    const { data: linhaLink } = await admin.from('links_pagamento').select('url').eq('plano', a.plano).eq('tipo', 'mensalidade').maybeSingle();
-    const link = linhaLink && /^https:\/\//.test(String(linhaLink.url)) ? String(linhaLink.url) : null;
+    const link = await linkDaCobranca(admin, a.empresa_id, a.plano, 'mensalidade');
     if (!link) semLink.add(String(a.plano));
     const brData = (iso: string) => String(iso).split('-').reverse().join('/');
     let algum = false;

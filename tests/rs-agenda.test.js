@@ -584,7 +584,7 @@ test('painel "para você fazer agora": três avisos de agenda, só com o que há
       ['sem_entrevista', 1],
     ]
   );
-  assert.equal(acoes[0].texto, '1 entrevista(s) hoje');
+  assert.equal(acoes[0].texto, '1 entrevista hoje');
   assert.equal(acoes[2].vagaId, 'v1');
   assert.deepEqual(
     plano(
@@ -623,7 +623,7 @@ test('as pendências do Processo seletivo e do painel incluem a agenda só para 
   rodar(c, "resolverPendenciaRS('entrevistas_hoje', null); irParaPendenciaRS('entrevistas_atualizar', null);");
   assert.deepEqual(plano(c.__gotos), ['rs_agenda', 'rs_agenda']);
   assert.ok(
-    rodar(c, 'renderPendenciasRecrutamento()').includes('1 entrevista(s) hoje'),
+    rodar(c, 'renderPendenciasRecrutamento()').includes('1 entrevista hoje'),
     'o cartão do painel inicial mostra'
   );
 });

@@ -122,8 +122,11 @@ test('cartão: empresa nova mostra as boas-vindas, 0 de 7, o próximo passo em d
   assert.ok(
     h.includes("goto('empresa')") &&
       h.indexOf('Fazer agora') < h.indexOf("goto('estrutura')") &&
-      h.includes('>próximo<')
+      h.includes('>próximo passo<') &&
+      h.includes('class="passo-proximo"'),
+    'o próximo passo vem em destaque (a estrela-guia)'
   );
+  assert.equal((h.match(/class="passo-proximo"/g) || []).length, 1, 'só UM passo fica em destaque');
   assert.equal((h.match(/>Ir</g) || []).length, 7, 'os outros 7 (6 obrigatórios + o opcional) têm "Ir"');
   assert.ok(h.includes('>opcional<') && h.includes("goto('rs_processo')"));
   assert.ok(h.includes('A razão social e o CNPJ aparecem'), 'explica por que o passo importa');

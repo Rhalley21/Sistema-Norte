@@ -594,8 +594,7 @@ test('a ficha do candidato mostra o painel dos resultados; a faixa "Para você f
   assert.ok(rodar(c, 'quadroDaVagaHtml(state.rs.requisicoes[0])').includes('Resultados enviados pelo candidato'));
   const faixa = rodar(c, 'faixaPendenciasHtml(true)');
   assert.ok(
-    faixa.includes('1 resultado(s) enviado(s) pelo candidato') &&
-      faixa.includes("resolverPendenciaRS('resultados', 'v1')")
+    faixa.includes('1 resultado enviado pelo candidato') && faixa.includes("resolverPendenciaRS('resultados', 'v1')")
   );
   const acoes = plano(
     rodar(

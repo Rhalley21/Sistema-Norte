@@ -50,7 +50,7 @@ Ficam no Supabase (**Edge Functions → a função → Secrets**), não no GitHu
 |---|---|
 | `acesso-sem-email` | nenhum |
 | `assistente-ajuda` | `ASSISTENTE_AJUDA_ATIVO` (só `true` liga o assistente — padrão desligado) · `ANTHROPIC_API_KEY` · opcional: `ANTHROPIC_MODEL_AJUDA` |
-| `cobranca` | `COBRANCA_ATIVA` (só `true` liga a cobrança por link — padrão desligado) |
+| `cobranca` | `COBRANCA_ATIVA` (só `true` liga a cobrança — padrão desligado) · `INFINITEPAY_API_KEY` (a chave `inchk_...`, criada no InfinitePay) · `INFINITEPAY_HANDLE` (a InfiniteTag) · opcional: `INFINITEPAY_PARCELAS_ABSORVIDAS` (padrão 1: o INETRIS absorve a taxa à vista), `URL_SITE`, `EMAIL_EQUIPE` |
 | `chamado-automatico` | `CRON_SECRET` · opcional: `EMAIL_EQUIPE`, `ASSISTENTE_AJUDA_ATIVO` (só `true` liga a resposta automática por IA — padrão desligado) |
 | `enviar-email` | `RESEND_API_KEY` |
 | `folha-ponto` | `ANTHROPIC_API_KEY` · opcional: `ANTHROPIC_MODEL` |

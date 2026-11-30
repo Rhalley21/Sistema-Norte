@@ -280,10 +280,31 @@ function cobrancaDaEmpresa(empresaId) {
   );
 }
 const COBRANCA_NOMES_PLANO = { essencial: 'Essencial', gestao: 'Gestão', estrategico: 'Estratégico' };
+// O último pagamento confirmado da empresa (a prova): valor, forma, data e o fim do número da transação, para bater com o painel do InfinitePay.
+function cobrancaUltimoPagamento(empresaId) {
+  return (
+    (typeof _superAdminPagamentos !== 'undefined' ? _superAdminPagamentos : []).find(
+      (p) => p.empresa_id === empresaId
+    ) || null
+  );
+}
+const COBRANCA_FORMAS = { credit_card: 'Cartão', pix: 'Pix' };
+function cobrancaLinhaDoPagamento(empresaId) {
+  const p = cobrancaUltimoPagamento(empresaId);
+  if (!p) return '';
+  const forma = COBRANCA_FORMAS[p.capture_method] || 'forma não informada';
+  const transacao = String(p.transaction_nsu || '');
+  const pago =
+    p.valor_pago_centavos && p.valor_pago_centavos !== p.valor_centavos
+      ? ` (pago ${cobrancaReais(p.valor_pago_centavos)})`
+      : '';
+  return `<div class="small-muted" style="font-size:11px;margin-top:2px;">Último pagamento: ${escaparHtml(cobrancaReais(p.valor_centavos))}${escaparHtml(pago)} · ${escaparHtml(forma)} · ${escaparHtml(cobrancaDataBR(String(p.paga_em || '').slice(0, 10)))} · transação <span title="${escaparHtml(transacao)}">…${escaparHtml(transacao.slice(-8))}</span></div>`;
+}
 function cobrancaSeloSuperAdmin(empresaId) {
   const a = cobrancaDaEmpresa(empresaId);
   if (!a) return '';
-  return `<div class="small-muted" style="font-size:11px;margin-top:4px;">Cobrança: ${escaparHtml(COBRANCA_NOMES_PLANO[a.plano] || a.plano)} · ${escaparHtml(cobrancaRotuloStatus(a.status))} · ${escaparHtml(cobrancaReais(a.primeira_cobranca_centavos))}${(a.ultima_cobranca_em && a.proxima_cobranca_em ? a.proxima_cobranca_em : a.primeira_cobranca_em) ? ` · até ${escaparHtml(cobrancaDataBR(a.ultima_cobranca_em && a.proxima_cobranca_em ? a.proxima_cobranca_em : a.primeira_cobranca_em))}` : ''}</div>`;
+  const pagamento = cobrancaLinhaDoPagamento(empresaId);
+  return `<div class="small-muted" style="font-size:11px;margin-top:4px;">Cobrança: ${escaparHtml(COBRANCA_NOMES_PLANO[a.plano] || a.plano)} · ${escaparHtml(cobrancaRotuloStatus(a.status))} · ${escaparHtml(cobrancaReais(a.primeira_cobranca_centavos))}${(a.ultima_cobranca_em && a.proxima_cobranca_em ? a.proxima_cobranca_em : a.primeira_cobranca_em) ? ` · até ${escaparHtml(cobrancaDataBR(a.ultima_cobranca_em && a.proxima_cobranca_em ? a.proxima_cobranca_em : a.primeira_cobranca_em))}` : ''}</div>${pagamento}`;
 }
 // Hoje, no horário do navegador (AAAA-MM-DD).
 function cobrancaHojeISO() {

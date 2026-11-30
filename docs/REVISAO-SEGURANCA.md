@@ -70,7 +70,7 @@ npm run lint && npm run check:tipos
 ## 7. O que pedimos ao revisor
 
 1. Tentar **ler ou alterar dados de outra empresa** e **escalar de papel** por todos os caminhos (API REST, RPC, Storage, Realtime, Edge Functions).
-2. Revisar as **7 funções públicas** (abuso, enumeração, limites, tokens).
+2. Revisar as **8 funções públicas** (abuso, enumeração, limites, tokens).
 3. Revisar o **modelo de documento único** e a função `salvar_dados_areas`.
 4. Opinar sobre **LGPD**: dados sensíveis, retenção, canal do titular, transferência para provedores no exterior (Supabase, Resend, IA).
 5. Indicar o que **bloqueia a venda** e o que pode esperar.

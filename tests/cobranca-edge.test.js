@@ -58,6 +58,8 @@ function bancoFalso(seed = {}) {
     assinaturas: [],
     assinaturas_eventos: [],
     links_pagamento: [],
+    cobrancas: [],
+    rate_limit_log: [],
     perfis: [],
     empresas: [],
     super_admins: [],
@@ -149,6 +151,8 @@ function montarFuncao({ ativa = true, seed = SEED(), relogio = AGORA } = {}) {
     }
   }
   const ctx = vm.createContext({
+    URL,
+    crypto,
     console: { log() {}, warn() {}, error() {} },
     String,
     Array,
@@ -180,6 +184,7 @@ function montarFuncao({ ativa = true, seed = SEED(), relogio = AGORA } = {}) {
   async function chamar(corpo, quem) {
     const req = {
       method: 'POST',
+      url: 'https://x.supabase.co/functions/v1/cobranca',
       headers: { get: (k) => (k.toLowerCase() === 'authorization' && quem ? `Bearer ${quem}` : null) },
       json: async () => (corpo instanceof Error ? Promise.reject(corpo) : corpo),
     };

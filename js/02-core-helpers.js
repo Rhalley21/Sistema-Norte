@@ -266,25 +266,10 @@ function atualizarCarimbo(obj) {
   obj.atualizadoEm = new Date().toISOString();
 }
 
-function seed() {
-  state.empresa = null;
-  state.estrutura = [];
-  state.cultura = {
-    missao: '',
-    visao: '',
-    valores: '',
-    indicadoresT: [
-      { id: 't-padrao-1', nome: 'Respeito e ética nas relações de trabalho', origem: 'padrão' },
-      { id: 't-padrao-2', nome: 'Colaboração e trabalho em equipe', origem: 'padrão' },
-    ],
-    indicadoresE: [
-      { id: 'e-padrao-1', nome: 'Interesse em aprender e se desenvolver continuamente', origem: 'padrão' },
-      { id: 'e-padrao-2', nome: 'Disposição para assumir novos desafios', origem: 'padrão' },
-    ],
-  };
-  state.cargos = [];
-  state.colaboradores = [];
-  state.bancoAcoes = [
+// Banco de Ações que a metodologia traz de fábrica. Fica numa função própria para poder ser restaurado (por exemplo,
+// pelo "Gerar dados de teste" quando a empresa apagou todas as ações).
+function bancoAcoesPadrao() {
+  return [
     {
       id: 'a1',
       categoria: 'Conteúdo',
@@ -466,6 +451,27 @@ function seed() {
       competencias: ['Gestão de pessoas e equipes', 'Comunicação com múltiplos níveis'],
     },
   ];
+}
+
+function seed() {
+  state.empresa = null;
+  state.estrutura = [];
+  state.cultura = {
+    missao: '',
+    visao: '',
+    valores: '',
+    indicadoresT: [
+      { id: 't-padrao-1', nome: 'Respeito e ética nas relações de trabalho', origem: 'padrão' },
+      { id: 't-padrao-2', nome: 'Colaboração e trabalho em equipe', origem: 'padrão' },
+    ],
+    indicadoresE: [
+      { id: 'e-padrao-1', nome: 'Interesse em aprender e se desenvolver continuamente', origem: 'padrão' },
+      { id: 'e-padrao-2', nome: 'Disposição para assumir novos desafios', origem: 'padrão' },
+    ],
+  };
+  state.cargos = [];
+  state.colaboradores = [];
+  state.bancoAcoes = bancoAcoesPadrao();
   state.ciclos = [];
   state.configuracoes = {
     periodicidadeCiclo: 'Anual',
@@ -1752,4 +1758,103 @@ function inicializarGraficosDashboard() {
       })
     );
   });
+}
+
+/* ===================== PEÇAS DE TELA (Estrela-guia, fase 2) =====================
+   Toda tela principal segue o mesmo desenho: grupo do menu em cima, título, UMA frase do que a tela faz e a ação
+   principal à direita. As ações de cada linha de tabela ficam num menu "⋯" (antes eram 4 ou 5 botões por linha). */
+
+// Cabeçalho padrão de tela. "acoes" é HTML (um ou dois botões); "extra" entra abaixo da frase (um aviso, por exemplo).
+function cabecalhoTela({ grupo = '', titulo, frase = '', acoes = '', extra = '' }) {
+  return `
+    <div class="page-head${acoes ? ' page-head-com-acoes' : ''}">
+      <div class="page-head-texto">
+        ${grupo ? `<div class="eyebrow">${grupo}</div>` : ''}
+        <h1>${titulo}</h1>
+        ${frase ? `<p class="page-desc">${frase}</p>` : ''}
+      </div>
+      ${acoes ? `<div class="page-head-acoes">${acoes}</div>` : ''}
+      ${extra ? `<div class="page-head-extra">${extra}</div>` : ''}
+    </div>`;
+}
+
+// Menu "⋯" de ações de uma linha. itens: [{ rotulo, onclick, perigo, sucesso }] (itens falsos são ignorados).
+// Feito com <details>: abre e fecha pelo teclado (Enter/Espaço) e funciona mesmo sem JavaScript extra.
+function menuAcoes(itens, rotulo = 'Mais ações') {
+  const lista = (itens || []).filter(Boolean);
+  if (!lista.length) return '';
+  return `<details class="menu-acoes">
+      <summary class="btn btn-ghost btn-sm menu-acoes-botao" aria-label="${escaparHtml(rotulo)}" title="${escaparHtml(rotulo)}">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+      </summary>
+      <div class="menu-acoes-lista" role="menu">
+        ${lista
+          .map(
+            (i) =>
+              `<button type="button" role="menuitem" class="menu-acoes-item${i.perigo ? ' perigo' : ''}${i.sucesso ? ' sucesso' : ''}" onclick="fecharMenusAcoes();${i.onclick}">${escaparHtml(i.rotulo)}</button>`
+          )
+          .join('')}
+      </div>
+    </details>`;
+}
+
+function fecharMenusAcoes(exceto) {
+  document.querySelectorAll('details.menu-acoes[open]').forEach((d) => {
+    if (d !== exceto) d.removeAttribute('open');
+  });
+}
+
+// Só um menu aberto por vez; a lista é posicionada na tela (fixa) para não ser cortada pela tabela que rola de lado,
+// e acompanha a rolagem da página (no celular a rolagem acontece o tempo todo: fechar a cada rolagem atrapalhava).
+function posicionarMenuAcoes(d) {
+  const lista = d.querySelector('.menu-acoes-lista');
+  const summary = d.querySelector('summary');
+  if (!lista || !summary) return;
+  const r = summary.getBoundingClientRect();
+  if (r.bottom < 0 || r.top > window.innerHeight) {
+    d.removeAttribute('open'); // o botão saiu da tela: o menu fecha junto
+    return;
+  }
+  const larg = lista.offsetWidth;
+  const alt = lista.offsetHeight;
+  const cabeEmbaixo = r.bottom + 6 + alt <= window.innerHeight;
+  lista.style.top = `${cabeEmbaixo ? r.bottom + 6 : Math.max(8, r.top - 6 - alt)}px`;
+  lista.style.left = `${Math.max(8, Math.min(r.right - larg, window.innerWidth - larg - 8))}px`;
+}
+if (
+  typeof document !== 'undefined' &&
+  typeof window !== 'undefined' &&
+  typeof document.addEventListener === 'function'
+) {
+  document.addEventListener(
+    'toggle',
+    (ev) => {
+      const d = ev.target;
+      if (!d.classList || !d.classList.contains('menu-acoes') || !d.open) return;
+      fecharMenusAcoes(d);
+      posicionarMenuAcoes(d);
+      const primeiro = d.querySelector('.menu-acoes-lista button');
+      if (primeiro) primeiro.focus({ preventScroll: true });
+    },
+    true
+  );
+  document.addEventListener('click', (ev) => {
+    if (!ev.target.closest || !ev.target.closest('details.menu-acoes')) fecharMenusAcoes();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key !== 'Escape') return;
+    const aberto = document.querySelector('details.menu-acoes[open]');
+    if (aberto) {
+      aberto.removeAttribute('open');
+      aberto.querySelector('summary').focus();
+    }
+  });
+  const reposicionar = () => document.querySelectorAll('details.menu-acoes[open]').forEach(posicionarMenuAcoes);
+  window.addEventListener('scroll', reposicionar, true);
+  window.addEventListener('resize', reposicionar);
+}
+
+// "1 candidato" / "2 candidatos": sem o "(s)" de sistema.
+function plural(n, singular, pluralTexto) {
+  return `${n} ${n === 1 ? singular : pluralTexto || singular + 's'}`;
 }

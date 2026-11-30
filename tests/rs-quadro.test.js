@@ -557,7 +557,7 @@ test('a faixa "Para você fazer agora" lista as pendências clicáveis; sem pend
     candidatos: [cand({ id: 'a', nome: 'Ana', etapa: 'nova' })],
   });
   const h = rodar(c, 'faixaPendenciasHtml(true)');
-  assert.ok(h.includes('1 vaga(s) para aprovar') && h.includes('1 candidato(s) para triar'));
+  assert.ok(h.includes('1 vaga para aprovar') && h.includes('1 candidato para triar'));
   assert.ok(h.includes("resolverPendenciaRS('aprovar', null)") && h.includes("resolverPendenciaRS('triar', 'v1')"));
   assert.ok(!rodar(c, 'faixaPendenciasHtml(false)').includes('para aprovar'));
   cenario(c, {

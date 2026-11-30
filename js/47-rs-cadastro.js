@@ -352,9 +352,17 @@ function pageRS() {
       emProcesso
         ? `<button class="btn btn-sm btn-primary" onclick="irParaProcessoDaVagaRS('${escaparParaOnclick(emProcesso.vagaId)}')">Ver no processo</button>`
         : '',
-      `<button class="btn btn-sm btn-ghost" onclick="_rsPessoaDadosAbertos=_rsPessoaDadosAbertos==='${id}'?null:'${id}';render();">Dados</button>`,
-      `<button class="btn btn-sm btn-ghost" onclick="abrirEditarPessoaRS('${id}')">Editar</button>`,
-      `<button class="btn btn-sm btn-ghost" onclick="removerPessoaRS('${id}')">Excluir</button>`,
+      menuAcoes(
+        [
+          {
+            rotulo: _rsPessoaDadosAbertos === c.id ? 'Fechar dados' : 'Ver dados',
+            onclick: `_rsPessoaDadosAbertos=_rsPessoaDadosAbertos==='${id}'?null:'${id}';render();`,
+          },
+          { rotulo: 'Editar', onclick: `abrirEditarPessoaRS('${id}')` },
+          { rotulo: 'Excluir', onclick: `removerPessoaRS('${id}')`, perigo: true },
+        ],
+        `Ações para ${c.nome}`
+      ),
     ]
       .filter(Boolean)
       .join(' ');
@@ -379,28 +387,26 @@ function pageRS() {
           </div></td></tr>`
         : '';
     return `<tr>
-        <td><b>${e(c.nome)}</b><div class="small-muted">${e(c.email || '—')}${c.telefone ? ` · ${e(c.telefone)}` : ''}</div></td>
-        <td>${situacaoHtml}</td>
-        <td>${naBanco ? '<span class="pill pill-alavancar" title="Autorizou ficar no banco de talentos">No banco</span>' : '<span class="small-muted">—</span>'}</td>
-        <td style="white-space:nowrap;">${acoes}</td>
+        <td class="col-principal celula-pessoa"><b>${e(c.nome)}</b><span>${e(c.email || '—')}${c.telefone ? ` · ${e(c.telefone)}` : ''}</span></td>
+        <td data-rotulo="Situação">${situacaoHtml}</td>
+        <td data-rotulo="Banco de talentos">${naBanco ? '<span class="pill pill-alavancar" title="Autorizou ficar no banco de talentos">No banco</span>' : '<span class="small-muted">—</span>'}</td>
+        <td class="col-acoes"><div class="acoes-linha">${acoes}</div></td>
       </tr>${detalhe}${edicao}`;
   };
 
   return `
-    <div class="page-head">
-      <div class="eyebrow">Pessoas</div>
-      <h1>R&S — Recrutamento</h1>
-      <p class="page-desc">O cadastro das pessoas: aqui ficam os dados de cada uma. Quem trabalha uma vaga usa o <b>Processo seletivo</b>.</p>
-      <div class="notice info" style="margin-top:10px;">
-        <b>Como usar:</b> cadastre a pessoa aqui e clique em <b>Levar</b> para colocá-la no processo seletivo de uma vaga. Quem se candidata pelo link da vaga já entra direto no processo daquela vaga e também aparece nesta lista.
-        O <b>banco de talentos</b> recebe sozinho quem marcou a autorização no formulário da vaga.
-      </div>
-    </div>
+    ${cabecalhoTela({
+      grupo: 'Pessoas',
+      titulo: 'R&S — Recrutamento',
+      frase:
+        'O cadastro de quem pode entrar numa vaga. Daqui você leva a pessoa para o <b>Processo seletivo</b>; quem se candidata pelo link da vaga já aparece aqui sozinho.',
+      acoes: `<button class="btn btn-ghost" onclick="abrirImportacaoRS()">${_rsImportacao.aberto ? 'Fechar importação' : 'Importar planilha'}</button><button class="btn btn-primary" onclick="abrirNovaPessoaRS()">${_rsPessoaFormAberto ? 'Fechar' : '+ Pessoa'}</button>`,
+    })}
 
     <div class="card">
-      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
-        <h3 style="margin:0;">Pessoas <span class="small-muted">(${lista.length}${lista.length !== todas.length ? ` de ${todas.length}` : ''})</span></h3>
-        <span style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-ghost btn-sm" onclick="abrirImportacaoRS()">${_rsImportacao.aberto ? 'Fechar importação' : 'Importar planilha'}</button><button class="btn btn-primary btn-sm" onclick="abrirNovaPessoaRS()">${_rsPessoaFormAberto ? 'Fechar' : '+ Pessoa'}</button></span>
+      <div class="card-topo">
+        <h3>Pessoas<span class="contagem">${lista.length}${lista.length !== todas.length ? ` de ${todas.length}` : ''}</span></h3>
+        <span class="small-muted">O banco de talentos recebe sozinho quem autorizou no formulário da vaga.</span>
       </div>
       ${
         _rsPessoaFormAberto
@@ -416,8 +422,8 @@ function pageRS() {
           : ''
       }
       ${importacaoPainelHtml()}
-      <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;">
-        <input id="rs_cad_busca" type="search" placeholder="Buscar por nome, e-mail, telefone ou origem…" value="${e(_rsCadastroFiltro.busca)}" onchange="filtrarCadastroRS('busca', this.value)" style="flex:1;min-width:220px;">
+      <div class="barra-filtros">
+        <input id="rs_cad_busca" type="search" aria-label="Buscar pessoa" placeholder="Buscar por nome, e-mail, telefone ou origem…" value="${e(_rsCadastroFiltro.busca)}" onchange="filtrarCadastroRS('busca', this.value)">
         <select aria-label="Filtrar por situação" onchange="filtrarCadastroRS('situacao', this.value)">${Object.entries(
           SITUACOES_PESSOA_RS
         )
@@ -429,7 +435,7 @@ function pageRS() {
       </div>
       ${
         lista.length
-          ? `<table><thead><tr><th>Pessoa</th><th>Situação</th><th>Banco de talentos</th><th></th></tr></thead><tbody>${lista.map(linha).join('')}</tbody></table>`
+          ? `<table class="tabela-responsiva"><thead><tr><th>Pessoa</th><th>Situação</th><th>Banco de talentos</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody>${lista.map(linha).join('')}</tbody></table>`
           : `<div class="empty">${todas.length ? 'Nenhuma pessoa com esse filtro.' : 'Nenhuma pessoa cadastrada ainda. Clique em "+ Pessoa".'}</div>`
       }
       ${vagas.length ? '' : '<p class="small-muted" style="margin:10px 0 0;">Para levar alguém a um processo seletivo, primeiro crie e aprove uma vaga em R&S — Processo seletivo.</p>'}

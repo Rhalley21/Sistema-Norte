@@ -11,6 +11,7 @@ let _superAdminCarregando = false;
 let _superAdminJaCarregou = false; // BUG CORRIGIDO abaixo (ver pageSuperAdmin)
 let _superAdminEmpresas = [];
 let _superAdminAssinaturas = []; // cobrança por link: a situação de cada empresa (só carrega com a cobrança ligada)
+let _superAdminPagamentos = []; // cobrança por link: os pagamentos confirmados (a prova), só carrega com a cobrança ligada
 let _superAdminCodigos = [];
 let _superAdminMetricas = null;
 let _superAdminPayloads = [];
@@ -74,6 +75,7 @@ async function carregarDadosSuperAdmin() {
     { data: solicitacoesContratacao },
     { data: chamados },
     { data: assinaturasCobranca },
+    { data: pagamentosCobranca },
   ] = await Promise.all([
     sb
       .from('empresas')
@@ -109,9 +111,20 @@ async function carregarDadosSuperAdmin() {
             'empresa_id, plano, status, primeira_cobranca_centavos, primeira_cobranca_em, proxima_cobranca_em, ultima_cobranca_em'
           )
       : Promise.resolve({ data: [] }),
+    cobrancaLigada()
+      ? sb
+          .from('cobrancas')
+          .select(
+            'empresa_id, ciclo, valor_centavos, valor_pago_centavos, paga_em, capture_method, transaction_nsu, origem_confirmacao'
+          )
+          .eq('status', 'paga')
+          .order('paga_em', { ascending: false })
+          .limit(2000)
+      : Promise.resolve({ data: [] }),
   ]);
   _superAdminSolicitacoes = solicitacoes || [];
   _superAdminAssinaturas = assinaturasCobranca || [];
+  _superAdminPagamentos = pagamentosCobranca || [];
   _superAdminSolicitacoesContratacao = solicitacoesContratacao || [];
   _superAdminChamados = chamados || [];
   // Não bloqueia o painel: se a função ainda não existe, só mostra o aviso.

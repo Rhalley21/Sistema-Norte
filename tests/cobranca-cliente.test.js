@@ -896,3 +896,89 @@ test('o encaixe do ciclo mensal: a entrada busca o link também para quem está 
   const sa = ler('js/23-page-super-admin.js');
   assert.ok(sa.includes('primeira_cobranca_em, proxima_cobranca_em, ultima_cobranca_em'));
 });
+
+// ======================= a prova do pagamento, no Super Admin =======================
+const PAGAMENTOS_SA = [
+  {
+    empresa_id: 'p1',
+    ciclo: 'mensalidade',
+    valor_centavos: 29700,
+    valor_pago_centavos: 29700,
+    paga_em: '2026-11-10T15:00:00+00:00',
+    capture_method: 'pix',
+    transaction_nsu: '550e8400-e29b-41d4-a716-446655440000',
+    origem_confirmacao: 'aviso',
+  },
+  {
+    empresa_id: 'p2',
+    ciclo: 'primeira',
+    valor_centavos: 59700,
+    valor_pago_centavos: 62150,
+    paga_em: '2026-11-09T12:00:00+00:00',
+    capture_method: 'credit_card',
+    transaction_nsu: 'T-ABCDEFGH-12345678',
+    origem_confirmacao: 'retorno',
+  },
+  {
+    empresa_id: 'p4',
+    ciclo: 'primeira',
+    valor_centavos: 29700,
+    valor_pago_centavos: 29700,
+    paga_em: '2026-11-08T12:00:00+00:00',
+    capture_method: 'boleto',
+    transaction_nsu: 'T-ABC123<i>X</i>',
+  },
+];
+test('Super Admin: a linha da empresa mostra o ÚLTIMO PAGAMENTO confirmado (valor, forma, data e o fim da transação, para bater com o painel do InfinitePay)', () => {
+  const t = cenario();
+  t.ctx._superAdminAssinaturas = SA_MENSAL;
+  t.ctx._superAdminPagamentos = PAGAMENTOS_SA;
+  const p1 = t.ctx.cobrancaSeloSuperAdmin('p1');
+  for (const x of [
+    'Último pagamento: R$ 297,00 · Pix · 10/11/2026',
+    'transação <span title="550e8400-e29b-41d4-a716-446655440000">…55440000</span>',
+  ])
+    assert.ok(p1.includes(x), x);
+  assert.ok(!p1.includes('(pago'), 'sem juros: não mostra "pago"');
+  const p2 = t.ctx.cobrancaSeloSuperAdmin('p2');
+  assert.ok(
+    p2.includes('Último pagamento: R$ 597,00 (pago R$ 621,50) · Cartão · 09/11/2026'),
+    'mostra o valor pago maior (juros do parcelamento)'
+  );
+  assert.ok(!t.ctx.cobrancaSeloSuperAdmin('p3').includes('Último pagamento'), 'sem pagamento confirmado: sem a linha');
+  assert.ok(t.ctx.cobrancaSeloSuperAdmin('p3').includes('Em atraso'));
+});
+
+test('Super Admin: o que vem do banco no pagamento (transação, forma) entra escapado', () => {
+  const t = cenario();
+  t.ctx._superAdminAssinaturas = [
+    {
+      empresa_id: 'p4',
+      plano: 'essencial',
+      status: 'ativa',
+      primeira_cobranca_centavos: 29700,
+      primeira_cobranca_em: '2026-10-10',
+      ultima_cobranca_em: '2026-10-10',
+      proxima_cobranca_em: '2026-12-10',
+    },
+  ];
+  t.ctx._superAdminPagamentos = PAGAMENTOS_SA;
+  const h = t.ctx.cobrancaSeloSuperAdmin('p4');
+  assert.ok(
+    !h.includes('<i>X</i>') && h.includes('&lt;i&gt;X&lt;/i&gt;'),
+    'o final da transação (que aparece na linha) tem de sair escapado'
+  );
+  assert.ok(h.includes('forma não informada'), 'forma desconhecida');
+});
+
+test('Super Admin: sem a cobrança ligada nada de pagamentos é consultado, e com ela só os pagos, do mais recente para o mais antigo', () => {
+  const sa = ler('js/23-page-super-admin.js');
+  assert.ok(
+    sa.includes('let _superAdminPagamentos = []') && sa.includes('_superAdminPagamentos = pagamentosCobranca || []')
+  );
+  assert.ok(
+    /cobrancaLigada\(\)\s*\?\s*sb\s*\.from\('cobrancas'\)[\s\S]*?\.eq\('status', 'paga'\)[\s\S]*?\.order\('paga_em', \{ ascending: false \}\)/.test(
+      sa
+    )
+  );
+});

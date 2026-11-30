@@ -161,7 +161,7 @@ function render() {
   const desenhar = () => {
     // Botão de voltar automático: aparece em todas as telas menos o painel
     // (que é a tela inicial). Volta pra tela anterior, como o do navegador.
-    const mostrarVoltar = state.route && state.route !== 'dashboard_role';
+    const mostrarVoltar = state.route && state.route !== 'dashboard_role' && state.route !== 'dashboard'; // na tela inicial não há para onde voltar
     const botaoVoltar = mostrarVoltar
       ? `<button class="btn-voltar-global" onclick="voltarTela()" title="Voltar para a tela anterior">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>

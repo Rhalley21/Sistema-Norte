@@ -1103,7 +1103,7 @@ function renderPipelineCandidatosRS(vaga) {
     <div class="card" style="background:var(--surface-2);margin-top:8px;">
       ${
         pendentes.length
-          ? `<div class="notice info" style="margin-bottom:12px;">📥 <b>${pendentes.length} candidatura(s) nova(s)</b> recebida(s) pela página pública, aguardando importar pro pipeline:
+          ? `<div class="notice info" style="margin-bottom:12px;"><b>${pendentes.length === 1 ? '1 candidatura nova' : `${pendentes.length} candidaturas novas`}</b> pelo link da vaga, esperando para entrar no processo:
         ${pendentes
           .map(
             (

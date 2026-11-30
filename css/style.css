@@ -4,18 +4,27 @@
      interpretado de prints). --line, os tons "-soft" e a sombra dos
      cartões agora usam os hexadecimais exatos do documento, em vez de
      rgba() calculado. */
-  --bg: #f3f4f6;
+  --bg: #f6f7f9; /* papel: fundo frio, levemente azulado */
   --surface: #ffffff;
-  --surface-2: #f9fafb;
-  --line: #e3e6eb;
-  --ink: #0d1b33;
-  --ink-dim: #4b5563;
-  --ink-faint: #667085; /* era #9ca3af (2,5:1): agora 4,5:1 ou mais sobre branco e sobre o fundo */
+  --surface-2: #f1f3f6;
+  --line: #e4e8ee; /* névoa */
+  --ink: #1b2433; /* tinta */
+  --ink-dim: #4a5568;
+  --ink-faint: #616a7c; /* v0.132.0: 4,6:1 ou mais sobre o branco, o papel, a névoa e os fundos suaves azul e dourado */ /* era #9ca3af (2,5:1): agora 4,5:1 ou mais sobre branco e sobre o fundo */
   --iniciar-texto: #b91c1c; /* o vermelho/laranja/verde de STATUS como TEXTO (os tons vivos ficam para fundos e bordas) */
   --desenvolver-texto: #92400e;
   --alavancar-texto: #15803d;
-  --gold: #2563eb;
-  --gold-soft: #eff4fe;
+  /* Estrela-guia (v0.132.0): o azul-norte do logo é a cor principal; o dourado-estrela aparece só no "próximo passo".
+     --gold era, na prática, a cor PRINCIPAL do sistema (tinha virado um azul genérico): continua com esse papel, agora azul-norte. */
+  --primaria: #092646; /* azul-norte */
+  --primaria-hover: #0e3460;
+  --primaria-soft: #e8edf4;
+  --estrela: #cba228; /* dourado-estrela: só o próximo passo e a tela atual */
+  --estrela-forte: #a8841a; /* dourado com contraste para contorno de foco */
+  --estrela-texto: #7a5d0c; /* dourado legível sobre fundo claro */
+  --estrela-soft: #faf4df;
+  --gold: var(--primaria);
+  --gold-soft: var(--primaria-soft);
   --gold-on-light: var(--gold);
   --iniciar: #ef4444;
   --iniciar-soft: #fdecec;
@@ -25,7 +34,7 @@
   --alavancar-soft: #eaf7ef;
   --cyan: #0ea5e9;
   --cyan-soft: #e9f7fd;
-  --shadow-card: 0 1px 2px rgba(13, 27, 51, 0.04), 0 8px 24px rgba(13, 27, 51, 0.06);
+  --shadow-card: 0 1px 2px rgba(9, 38, 70, 0.05);
   --nivel-unidade: #2563eb;
   --nivel-unidade-soft: rgba(37, 99, 235, 0.12);
   --nivel-departamento: #0ea5e9;
@@ -34,8 +43,8 @@
   --nivel-setor-soft: rgba(22, 163, 74, 0.12);
   --nivel-equipe: #9b6fd6;
   --nivel-equipe-soft: rgba(155, 111, 214, 0.12);
-  --radius: 16px;
-  --serif-display: 'Inter', sans-serif;
+  --radius: 12px;
+  --serif-display: 'Source Serif 4', Georgia, 'Times New Roman', serif; /* títulos com serifa: institucional */
   --body: 'Inter', sans-serif;
   --mono: 'JetBrains Mono', monospace;
 }
@@ -444,7 +453,8 @@ h1 {
   font-weight: 600;
 }
 .btn-primary:hover {
-  background: #1d4ed8;
+  background: var(--primaria-hover);
+  border-color: var(--primaria-hover);
 }
 .btn-ghost {
   background: transparent;
@@ -2134,7 +2144,7 @@ hr.sep {
   padding: 48px 12px 40px;
 }
 .landing-hero h1 {
-  font-family: var(--serif-display, 'Space Grotesk', sans-serif);
+  font-family: var(--serif-display, Georgia, serif);
   font-size: clamp(26px, 5vw, 40px);
   line-height: 1.15;
   max-width: 720px;
@@ -2438,4 +2448,604 @@ hr.sep {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* =========================================================================
+   ESTRELA-GUIA (v0.132.0): a base visual do INETRIS.
+   O azul-norte do logo é a base séria; o dourado aparece só onde está o "norte" de cada tela (o próximo passo e a tela
+   atual no menu). Títulos com serifa (Source Serif 4), corpo em Inter. Sem marca d'água por cima do conteúdo.
+   Esta camada vem por último de propósito: sobrepõe o que havia antes sem espalhar mudanças pelo arquivo.
+   ========================================================================= */
+
+/* A marca d'água invadia o conteúdo (no celular, por cima do título): sai da interface. */
+body::before {
+  display: none;
+}
+
+/* ---- Menu lateral azul-norte ---- */
+.sidebar {
+  background: var(--primaria);
+  border-right: none;
+  color: #fff;
+}
+.sidebar .brand {
+  border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+.sidebar .brand .compass-wrap {
+  background: #fff; /* o logo é azul-norte: num selo branco ele continua visível */
+  border-radius: 10px;
+  padding: 4px;
+  width: 38px;
+  height: 38px;
+}
+.sidebar .brand-name {
+  color: #fff;
+  font-family: var(--serif-display);
+  font-weight: 600;
+  font-size: 19px;
+  letter-spacing: 0;
+}
+.sidebar .brand-sub {
+  color: rgba(255, 255, 255, 0.62);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11.5px;
+}
+.sidebar .role-label {
+  color: rgba(255, 255, 255, 0.6);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 11.5px;
+}
+.sidebar .role-select {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.sidebar .role-select option {
+  color: var(--ink);
+}
+.sidebar .role-btn.active {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
+  border-color: transparent;
+}
+.sidebar .step-group-label,
+.sidebar .step-group-toggle {
+  color: rgba(255, 255, 255, 0.55);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+.step-group-toggle:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+.sidebar .step-group-chevron {
+  color: rgba(255, 255, 255, 0.45);
+}
+.step-btn {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 14px;
+}
+.step-btn .num {
+  display: none; /* os números (09, 11, 12...) eram código interno, não ajudam quem usa */
+}
+.step-btn:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+}
+.step-btn.active {
+  background: rgba(255, 255, 255, 0.11);
+  color: #fff;
+  font-weight: 600;
+}
+.step-btn.active::before {
+  background: var(--estrela); /* a tela atual: a estrela-guia */
+  width: 3px;
+}
+.step-btn .badge {
+  background: var(--estrela);
+  color: var(--primaria);
+  font-family: var(--body);
+  font-weight: 700;
+}
+.sidebar .footer-note {
+  border-top-color: rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.5);
+}
+.sidebar .btn,
+.sidebar .btn-ghost {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.sidebar button:not(.btn):not(.step-btn):not(.step-group-toggle):not(.menu-hamburguer) {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* ---- Área de conteúdo ---- */
+main {
+  max-width: 1280px;
+  padding: 32px 48px 80px;
+}
+h1 {
+  font-family: var(--serif-display);
+  font-size: 30px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: var(--primaria);
+  letter-spacing: -0.005em;
+}
+.page-desc {
+  font-size: 14.5px;
+}
+.eyebrow {
+  font-family: var(--body);
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-faint);
+}
+.card {
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+  padding: 24px;
+}
+.card h3 {
+  font-family: var(--serif-display);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--primaria);
+  letter-spacing: 0;
+}
+.card h3 small {
+  font-size: 12.5px;
+  margin-top: 4px;
+}
+
+/* ---- Botões e campos ---- */
+.btn {
+  border-radius: 8px;
+}
+.btn-primary {
+  background: var(--primaria);
+  border-color: var(--primaria);
+  color: #fff;
+}
+.btn:focus-visible,
+.step-btn:focus-visible,
+.step-group-toggle:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--estrela-forte);
+  outline-offset: 2px;
+}
+.field input,
+.field select,
+.field textarea {
+  background: #fff;
+  border-radius: 8px;
+}
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  border-color: var(--primaria);
+  box-shadow: 0 0 0 3px var(--primaria-soft);
+}
+
+/* ---- Etiquetas (sem letra de código) ---- */
+.pill {
+  font-family: var(--body);
+  font-size: 11.5px;
+  border-radius: 999px;
+}
+.pill-estrela {
+  background: var(--estrela-soft);
+  color: var(--estrela-texto);
+}
+
+/* ---- Tabelas que respiram ---- */
+th {
+  text-transform: none;
+  letter-spacing: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-dim);
+  padding: 10px 12px;
+}
+td {
+  padding: 12px;
+}
+tr:hover td {
+  background: var(--surface-2);
+}
+
+/* ---- Topo da página ---- */
+.topo-pagina-avatar {
+  background: var(--primaria);
+  color: #fff;
+  font-weight: 600;
+}
+.topo-pagina-busca input {
+  background: #fff;
+}
+/* Um sininho só: no computador o do topo da página, no celular o da barra de cima. */
+.sidebar .sino-notificacoes {
+  display: none;
+}
+
+/* ---- O próximo passo (o "norte") ---- */
+.passo-proximo {
+  background: var(--estrela-soft);
+  border-radius: 10px;
+  padding-left: 12px !important;
+  padding-right: 12px !important;
+  box-shadow: inset 3px 0 0 var(--estrela);
+}
+
+/* ---- Celular ---- */
+@media (max-width: 880px) {
+  .sidebar .sino-notificacoes {
+    display: block;
+  }
+  .topo-pagina-acoes .sino-notificacoes {
+    display: none;
+  }
+  .menu-hamburguer {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: rgba(255, 255, 255, 0.18);
+    color: #fff;
+  }
+  main {
+    padding: 22px 16px 64px;
+  }
+  h1 {
+    font-size: 25px;
+  }
+  .topo-pagina-acoes {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+  .topo-pagina-busca {
+    flex: 1 1 100%;
+  }
+  .topo-pagina-busca input {
+    width: 100%;
+  }
+  /* no celular, nome da empresa e iniciais ficavam soltos numa linha própria: o menu de cima já identifica */
+  .topo-pagina-empresa,
+  .topo-pagina-avatar {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .needle,
+  .step-group-chevron {
+    transition: none;
+  }
+}
+
+/* =========================================================================
+   ESTRELA-GUIA, fase 2 (v0.133.0): as telas principais.
+   Cabeçalho com a ação principal à direita, menu "⋯" nas linhas de tabela e, no celular, tabelas viram cartões.
+   ========================================================================= */
+
+/* ---- Cabeçalho de tela: título e frase à esquerda, ação principal à direita ---- */
+.page-head-com-acoes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 24px;
+  align-items: end;
+}
+.page-head-acoes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  padding-bottom: 2px;
+}
+.page-head-extra {
+  grid-column: 1 / -1;
+  margin-top: 14px;
+}
+.page-head .page-desc {
+  margin: 8px 0 0;
+}
+
+/* ---- "Voltar" discreto: é um atalho, não a primeira coisa da tela ---- */
+.btn-voltar-global {
+  border-color: transparent;
+  background: transparent;
+  padding: 4px 8px 4px 4px;
+  margin: -6px 0 10px -4px;
+  font-size: 13px;
+  color: var(--ink-dim);
+}
+.btn-voltar-global:hover {
+  background: var(--surface-2);
+  border-color: transparent;
+  color: var(--primaria);
+}
+
+/* ---- Menu "⋯" das linhas ---- */
+.menu-acoes {
+  display: inline-block;
+  position: relative;
+}
+.menu-acoes > summary {
+  list-style: none;
+  cursor: pointer;
+  padding: 5px 8px;
+  line-height: 0;
+}
+.menu-acoes > summary::-webkit-details-marker {
+  display: none;
+}
+.menu-acoes[open] > summary {
+  background: var(--primaria-soft);
+  border-color: var(--primaria-soft);
+  color: var(--primaria);
+}
+.menu-acoes-lista {
+  text-align: left;
+  position: fixed; /* posicionado pelo menuAcoes() para não ser cortado pela tabela */
+  z-index: 60;
+  min-width: 200px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(9, 38, 70, 0.14);
+  display: flex;
+  flex-direction: column;
+}
+.menu-acoes-item {
+  all: unset;
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 13.5px;
+  color: var(--ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.menu-acoes-item:hover,
+.menu-acoes-item:focus-visible {
+  background: var(--surface-2);
+  color: var(--primaria);
+}
+.menu-acoes-item:focus-visible {
+  outline: 2px solid var(--estrela-forte);
+  outline-offset: -2px;
+}
+.menu-acoes-item.perigo {
+  color: var(--iniciar-texto);
+}
+.menu-acoes-item.sucesso {
+  color: var(--alavancar-texto);
+}
+
+/* ---- Linha de ações da tabela: um botão principal + o "⋯", sempre alinhados à direita ---- */
+.acoes-linha {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+td.col-acoes {
+  width: 1%;
+  text-align: right;
+}
+
+/* ---- Pessoa na tabela: nome em destaque, detalhe embaixo ---- */
+.celula-pessoa b {
+  display: block;
+  font-weight: 600;
+  color: var(--ink);
+}
+.celula-pessoa span {
+  font-size: 12.5px;
+  color: var(--ink-faint);
+}
+
+/* ---- Barra de busca e filtro das listas ---- */
+.barra-filtros {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 14px 0 6px;
+}
+.barra-filtros input,
+.barra-filtros select {
+  font: inherit;
+  font-size: 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+}
+.barra-filtros input {
+  flex: 1;
+  min-width: 220px;
+}
+.barra-filtros input:focus,
+.barra-filtros select:focus {
+  border-color: var(--primaria);
+  box-shadow: 0 0 0 3px var(--primaria-soft);
+  outline: none;
+}
+
+/* ---- Cabeçalho de cartão com ação à direita ---- */
+.card-topo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.card-topo h3 {
+  margin: 0;
+}
+.card-topo .contagem {
+  font-family: var(--body);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink-faint);
+  margin-left: 4px;
+}
+
+/* ---- Aviso de plano: uma linha discreta, não um alarme ---- */
+.aviso-plano {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 13.5px;
+  color: var(--ink-dim);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 14px;
+  margin-bottom: 18px;
+}
+.aviso-plano .medidor {
+  flex: 0 0 140px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.aviso-plano .medidor span {
+  display: block;
+  height: 100%;
+  background: var(--primaria);
+}
+.aviso-plano.cheio .medidor span {
+  background: var(--iniciar-texto);
+}
+
+/* ---- Celular: cabeçalho empilhado e tabelas em cartões ---- */
+@media (max-width: 880px) {
+  .page-head-com-acoes {
+    grid-template-columns: 1fr;
+  }
+  .page-head-acoes {
+    justify-content: flex-start;
+    margin-top: 14px;
+  }
+  .card table.tabela-responsiva {
+    display: block;
+    white-space: normal;
+    overflow: visible;
+  }
+  table.tabela-responsiva thead {
+    display: none;
+  }
+  table.tabela-responsiva tbody,
+  table.tabela-responsiva tr {
+    display: block;
+  }
+  /* cada linha vira um cartão: nome à esquerda, ações no canto direito, os demais dados embaixo */
+  table.tabela-responsiva tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 10px;
+    align-items: start;
+    padding: 12px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  table.tabela-responsiva td {
+    grid-column: 1 / -1;
+  }
+  table.tabela-responsiva tr:hover td {
+    background: none;
+  }
+  table.tabela-responsiva td {
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 3px 0;
+    border: none;
+    text-align: right;
+  }
+  table.tabela-responsiva td[data-rotulo]::before {
+    content: attr(data-rotulo);
+    color: var(--ink-faint);
+    font-size: 12.5px;
+    text-align: left;
+    flex-shrink: 0;
+  }
+  table.tabela-responsiva td.col-principal {
+    grid-column: 1;
+    grid-row: 1;
+    display: block;
+    text-align: left;
+    padding-bottom: 6px;
+  }
+  table.tabela-responsiva td.col-acoes {
+    grid-column: 2;
+    grid-row: 1;
+    width: auto;
+    padding: 0;
+  }
+  table.tabela-responsiva td.col-acoes .acoes-linha {
+    flex-wrap: wrap;
+  }
+  /* linhas de detalhe/edição (formulários abertos dentro da tabela) ocupam a largura toda */
+  table.tabela-responsiva td[colspan] {
+    display: block;
+    text-align: left;
+  }
+  .aviso-plano .medidor {
+    flex-basis: 100%;
+  }
+}
+/* situação "em andamento": azul-norte suave */
+.pill-norte {
+  background: var(--primaria-soft);
+  color: var(--primaria);
+}
+/* responsável já definido: uma linha só, com a troca à direita */
+.linha-responsavel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+.linha-responsavel .btn {
+  margin-left: auto;
+}
+/* cartão de apoio (dados de exemplo): presente, mas sem disputar atenção com os números da empresa */
+.card-discreto {
+  background: var(--surface-2);
+  box-shadow: none;
+}
+.card-discreto h3 small {
+  display: block;
+  max-width: 620px;
+}
+/* primeiros passos: os concluídos ficam recolhidos numa linha */
+.passos-feitos > summary {
+  cursor: pointer;
+  font-size: 13.5px;
+  color: var(--alavancar-texto);
+  font-weight: 500;
+  width: fit-content;
+}
+.passos-feitos[open] > summary {
+  margin-bottom: 2px;
 }

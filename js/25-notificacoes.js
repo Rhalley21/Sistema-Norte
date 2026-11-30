@@ -89,7 +89,7 @@ async function marcarTodasComoLidas() {
 function renderSinoNotificacoes() {
   const naoLidas = contarNaoLidas();
   return `
-    <div style="position:relative;">
+    <div class="sino-notificacoes" style="position:relative;">
       <button class="btn btn-ghost btn-sm" onclick="alternarPainelNotificacoes()" style="position:relative;" title="Notificações">
         🔔${naoLidas ? `<span style="position:absolute;top:-4px;right:-4px;background:var(--iniciar);color:#fff;border-radius:10px;font-size:10px;padding:1px 5px;font-weight:700;">${naoLidas > 9 ? '9+' : naoLidas}</span>` : ''}
       </button>

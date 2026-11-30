@@ -353,21 +353,21 @@ function acoesAgendaRS({ entrevistas, candidatos, requisicoes, agora, hojeISO })
     acoes.push({
       chave: 'entrevistas_hoje',
       total: a.hoje.length,
-      texto: `${a.hoje.length} entrevista(s) hoje`,
+      texto: `${plural(a.hoje.length, 'entrevista')} hoje`,
       vagaId: null,
     });
   if (a.paraAtualizar.length)
     acoes.push({
       chave: 'entrevistas_atualizar',
       total: a.paraAtualizar.length,
-      texto: `${a.paraAtualizar.length} entrevista(s) já passaram: registre o resultado`,
+      texto: `${a.paraAtualizar.length === 1 ? '1 entrevista já passou' : `${a.paraAtualizar.length} entrevistas já passaram`}: registre o resultado`,
       vagaId: null,
     });
   if (a.semData.length)
     acoes.push({
       chave: 'sem_entrevista',
       total: a.semData.length,
-      texto: `${a.semData.length} candidato(s) em entrevista sem data marcada`,
+      texto: `${plural(a.semData.length, 'candidato')} em entrevista sem data marcada`,
       vagaId: a.semData[0].vagaId,
     });
   return acoes;

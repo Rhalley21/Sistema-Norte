@@ -114,22 +114,31 @@ function renderPrimeirosPassos() {
   if (r.completo) return '';
   const e = escaparHtml;
   const primeiroAcesso = r.concluidosObrigatorios === 0;
-  const linhas = r.passos
-    .map((p) => {
-      const ehProximo = r.proximo && r.proximo.id === p.id;
-      const botao = p.feito
-        ? ''
-        : `<button class="btn btn-sm ${ehProximo ? 'btn-primary' : 'btn-ghost'}" onclick="goto('${p.rota}')">${ehProximo ? 'Fazer agora' : 'Ir'}</button>`;
-      return `<li style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line);${p.feito ? 'opacity:.7;' : ''}">
+  const linha = (p) => {
+    const ehProximo = r.proximo && r.proximo.id === p.id;
+    const botao = p.feito
+      ? ''
+      : `<button class="btn btn-sm ${ehProximo ? 'btn-primary' : 'btn-ghost'}" onclick="goto('${p.rota}')">${ehProximo ? 'Fazer agora' : 'Ir'}</button>`;
+    return `<li${ehProximo ? ' class="passo-proximo"' : ''} style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line);${p.feito ? 'opacity:.7;' : ''}">
         <div style="min-width:0;">
-          <div style="${p.feito ? 'text-decoration:line-through;color:var(--ink-faint);' : 'font-weight:600;'}"><span aria-hidden="true">${p.feito ? '✓' : '○'}</span> ${e(p.titulo)}${p.feito ? '<span class="sr-only"> (concluído)</span>' : ''}${p.opcional ? ' <span class="pill pill-neutral">opcional</span>' : ''}${ehProximo ? ' <span class="pill pill-desenvolver">próximo</span>' : ''}</div>
+          <div style="${p.feito ? 'text-decoration:line-through;color:var(--ink-faint);' : 'font-weight:600;'}"><span aria-hidden="true">${p.feito ? '✓' : '○'}</span> ${e(p.titulo)}${p.feito ? '<span class="sr-only"> (concluído)</span>' : ''}${p.opcional ? ' <span class="pill pill-neutral">opcional</span>' : ''}${ehProximo ? ' <span class="pill pill-estrela">próximo passo</span>' : ''}</div>
           ${p.feito ? '' : `<div class="small-muted" style="font-size:12.5px;margin-top:2px;">${e(p.porque)}</div>`}
         </div>
         ${botao}
       </li>`;
-    })
-    .join('');
-  return `<div class="card" style="border-left:3px solid var(--gold);">
+  };
+  // O que falta vem primeiro; o que já foi feito fica recolhido numa linha (abre com um clique).
+  const pendentes = r.passos.filter((p) => !p.feito);
+  const feitos = r.passos.filter((p) => p.feito);
+  const linhas =
+    pendentes.map(linha).join('') +
+    (feitos.length
+      ? `<li style="border-top:1px solid var(--line);padding:10px 0 0;"><details class="passos-feitos">
+          <summary><span aria-hidden="true">✓</span> Ver o que já foi feito</summary>
+          <ol style="list-style:none;margin:6px 0 0;padding:0;">${feitos.map(linha).join('')}</ol>
+        </details></li>`
+      : '');
+  return `<div class="card" style="">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px;">
       <div>
         <h3 style="margin:0;">${primeiroAcesso ? 'Bem-vindo(a)! Vamos configurar a sua empresa' : 'Primeiros passos'} <small>${r.concluidosObrigatorios} de ${r.obrigatorios} concluídos</small></h3>

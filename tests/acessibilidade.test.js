@@ -315,7 +315,16 @@ test('TELAS REAIS: o que é clicável e não é botão nessas telas passa a ser 
 
 // ======================= CSS, página e cores =======================
 const css = ler('css/style.css');
-const variavel = (nome) => new RegExp(`--${nome}:\\s*(#[0-9a-fA-F]{6})`).exec(css)[1];
+// Lê a cor de uma variável do CSS; se ela apontar para outra (ex.: --gold: var(--primaria)), segue a referência.
+const variavel = (nome) => {
+  const m = new RegExp(`--${nome}:\\s*([^;]+);`).exec(css);
+  assert.ok(m, `variável --${nome} não encontrada no CSS`);
+  const valor = m[1].replace(/\/\*.*?\*\//g, '').trim();
+  const ref = /^var\(--([\w-]+)\)$/.exec(valor);
+  if (ref) return variavel(ref[1]);
+  assert.match(valor, /^#[0-9a-fA-F]{6}$/, `--${nome} deveria ser uma cor #rrggbb`);
+  return valor;
+};
 function luminancia(hex) {
   const [r, g, b] = [1, 3, 5]
     .map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
@@ -335,6 +344,10 @@ test('CONTRASTE: toda cor usada como TEXTO tem pelo menos 4,5:1 sobre os fundos 
     ['desenvolver-texto', ['surface', 'desenvolver-soft']],
     ['alavancar-texto', ['surface', 'alavancar-soft']],
     ['gold', ['gold-soft']],
+    // Estrela-guia (v0.132.0): o azul-norte, o dourado legível e o cinza secundário sobre os fundos novos
+    ['primaria', ['surface', 'bg', 'primaria-soft']],
+    ['estrela-texto', ['surface', 'bg', 'estrela-soft']],
+    ['ink-faint', ['primaria-soft', 'estrela-soft']],
   ];
   for (const [t, bgs] of pares)
     for (const b of bgs)
@@ -342,6 +355,9 @@ test('CONTRASTE: toda cor usada como TEXTO tem pelo menos 4,5:1 sobre os fundos 
         contraste(variavel(t), variavel(b)) >= 4.5,
         `${t} sobre ${b}: ${contraste(variavel(t), variavel(b)).toFixed(2)}`
       );
+  // o texto branco dos botões principais e do menu lateral sobre o azul-norte
+  assert.ok(contraste('#ffffff', variavel('primaria')) >= 7, 'branco sobre o azul-norte');
+  assert.ok(contraste('#ffffff', variavel('primaria-hover')) >= 7, 'branco sobre o azul-norte do botão sob o mouse');
 });
 
 test('nenhuma tela nem o CSS usa os tons vivos de status como cor de TEXTO (só nas versões -texto); sem regressão de contraste', async () => {

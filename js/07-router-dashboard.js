@@ -400,7 +400,7 @@ function renderPendenciasRH() {
   )
     return '';
   return `
-    <div class="card" style="border-left:3px solid var(--gold);">
+    <div class="card" style="">
       <h3>Suas pendências agora</h3>
       ${aguardandoRH.length ? `<div class="pendencia-item"><span>Você tem <b>${aguardandoRH.length}</b> avaliação(ões) aguardando sua etapa</span><button class="btn btn-sm" onclick="goto('ciclos')">Avaliar →</button></div>` : ''}
       ${pendencias.length ? `<div class="pendencia-item"><span><b>${pendencias.length}</b> ciclo(s) com pendência de avaliador vencida</span><button class="btn btn-sm" onclick="goto('ciclos')">Resolver →</button></div>` : ''}
@@ -465,7 +465,7 @@ function renderPendenciasGestor() {
   )
     return '';
   return `
-    <div class="card" style="border-left:3px solid var(--gold);">
+    <div class="card" style="">
       <h3>Você tem pendências</h3>
       ${progressoEquipe}
       ${aguardandoMim.length ? `<div class="pendencia-item"><span>Você tem <b>${aguardandoMim.length}</b> avaliação(ões) da equipe aguardando você</span><button class="btn btn-sm" onclick="goto('ciclos')">Avaliar →</button></div>` : ''}
@@ -536,7 +536,7 @@ function renderPendenciasColaborador() {
 
   if (!minhaAutoavaliacao.length && !semFeedback.length && !justifPendentesColab && !pesquisasNr1Pendentes) return '';
   return `
-    <div class="card" style="border-left:3px solid var(--gold);">
+    <div class="card" style="">
       <h3>Você tem pendências</h3>
       ${minhaAutoavaliacao.length ? `<div class="pendencia-item"><span>Sua <b>autoavaliação</b> está aguardando você</span><button class="btn btn-sm" onclick="abrirCiclo('${minhaAutoavaliacao[0].id}')">Responder →</button></div>` : ''}
       ${semFeedback.length ? `<div class="pendencia-item"><span>Sua reunião de feedback ainda não foi registrada</span><button class="btn btn-sm" onclick="abrirCiclo('${semFeedback[0].id}')">Ver ciclo →</button></div>` : ''}
@@ -554,11 +554,12 @@ function pageDashboard() {
   ).length;
 
   const roleTitle = {
-    admin: 'Visão geral da organização — Administrador',
-    rh: 'Painel operacional da metodologia — RH',
-    gestor: 'Painel da minha equipe — Gestor',
-    colaborador: 'Minha evolução — Colaborador',
+    admin: 'Visão geral da empresa',
+    rh: 'Painel do RH',
+    gestor: 'Minha equipe',
+    colaborador: 'Minha evolução',
   }[state.role];
+  const hojeExtenso = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
 
   let body = '';
   if (state.role === 'colaborador') {
@@ -607,7 +608,7 @@ function pageDashboard() {
     const diasRestantes = Math.ceil((new Date(trialAte) - new Date()) / (1000 * 60 * 60 * 24));
     if (diasRestantes >= 0) {
       bannerTrial = `<div class="notice info" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-        <span>🎁 Você está no <b>teste grátis</b> — ${diasRestantes === 0 ? 'último dia hoje' : `faltam ${diasRestantes} dia(s)`}. Para continuar após o teste, assine um plano.</span>
+        <span>Você está no <b>teste grátis</b>: ${diasRestantes === 0 ? 'hoje é o último dia' : diasRestantes === 1 ? 'falta 1 dia' : `faltam ${diasRestantes} dias`}. Para continuar depois, escolha um plano.</span>
         ${meuPapelReal === 'owner' ? `<button class="btn btn-sm btn-primary" onclick="goto('pagamento')">Ver planos</button>` : ''}
       </div>`;
     }
@@ -617,8 +618,9 @@ function pageDashboard() {
     ${bannerTrial}
     <div class="topo-pagina-inetris">
       <div>
+        <div class="eyebrow">${hojeExtenso.charAt(0).toUpperCase() + hojeExtenso.slice(1)}</div>
         <h1>${roleTitle}</h1>
-        <p class="page-desc" style="margin:2px 0 0;">A plataforma organiza, calcula e sugere — a decisão final permanece sempre humana.</p>
+        <p class="page-desc" style="margin:4px 0 0;">A plataforma organiza, calcula e sugere. A decisão final é sempre de vocês.</p>
       </div>
       <div class="topo-pagina-acoes">
         ${
@@ -775,16 +777,6 @@ function renderDashboardAdmin(abertos, pdisAtivos, encerrados) {
 
   return `
     ${
-      meuPapelReal === 'owner'
-        ? `
-    <div class="card" style="border-left:3px solid var(--gold);">
-      <h3>Ambiente de testes <small>Preenche a empresa com estrutura, cultura, cargos publicados, colaboradores e um ciclo aberto — não apaga nada existente</small></h3>
-      <button class="btn" onclick="gerarDadosTeste()">Gerar dados de teste</button>
-    </div>
-    `
-        : ''
-    }
-    ${
       pontoHabilitado
         ? `<div class="painel-visao-geral dash-equipe-ponto" style="grid-template-columns:1fr 1fr;align-items:stretch;">
       ${renderCardColaboradores()}
@@ -890,6 +882,18 @@ function renderDashboardAdmin(abertos, pdisAtivos, encerrados) {
           : '<div class="empty">Nenhum ciclo aberto ainda. Vá em <b>Ciclos de Avaliação</b> para iniciar o primeiro.</div>'
       }
     </div>
+    ${
+      meuPapelReal === 'owner'
+        ? `
+    <div class="card card-discreto">
+      <div class="card-topo">
+        <h3>Dados de exemplo<small>Preenche a empresa com estrutura, cultura, cargos, colaboradores e ciclos para você conhecer o sistema. Não apaga nada.</small></h3>
+        <button class="btn btn-ghost" onclick="gerarDadosTeste()">Gerar dados de teste</button>
+      </div>
+    </div>
+    `
+        : ''
+    }
   `;
 }
 

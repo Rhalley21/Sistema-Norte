@@ -206,11 +206,11 @@ function pageColaboradoresGestor() {
   const nomeEstrutura = (id) => state.estrutura.find((n) => n.id === id)?.nome || '—';
 
   return `
-    <div class="page-head">
-      <div class="eyebrow">Etapa 06 · Pessoas</div>
-      <h1>Minha Equipe</h1>
-      <p class="page-desc">Você só vê e movimenta os colaboradores vinculados a você como gestor direto — cadastro, desligamento e anonimização de dados continuam exclusivos de RH/Administrador.</p>
-    </div>
+    ${cabecalhoTela({
+      grupo: 'Pessoas',
+      titulo: 'Minha Equipe',
+      frase: 'As pessoas que têm você como gestor direto. Cadastrar e desligar continua com o RH.',
+    })}
     <div class="card">
       <h3>Colaboradores da minha equipe</h3>
       ${
@@ -223,23 +223,37 @@ function pageColaboradoresGestor() {
       }
       ${
         minhaEquipe.length
-          ? `<table><thead><tr><th>Nome</th><th>Cargo</th><th>Unidade</th><th>Setor</th><th></th></tr></thead><tbody>
+          ? `<table class="tabela-responsiva"><thead><tr><th>Nome</th><th>Cargo</th><th>Unidade</th><th>Setor</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody>
         ${minhaEquipe
           .map((p) => {
             const cargo = state.cargos.find((c) => c.id === p.cargoId);
             const emMovimento = _movimentarColabId === p.id;
             return `
           <tr>
-            <td><b>${escaparHtml(p.nome)}</b></td>
-            <td class="small-muted">${cargo ? cargo.nome + ' (v' + (p.versaoCargoVinculada || '—') + ')' : '—'}</td>
-            <td class="small-muted">${nomeEstrutura(p.unidadeId)}</td>
-            <td class="small-muted">${nomeEstrutura(p.setorId)}</td>
-            <td>
-              <button class="btn btn-ghost btn-sm" onclick="_movimentarColabId='${emMovimento ? '' : p.id}'; render();">${emMovimento ? 'Cancelar' : 'Promover / Movimentar'}</button>
-              <button class="btn btn-ghost btn-sm" onclick="_editarJornadaColabId = _editarJornadaColabId==='${p.id}'?null:'${p.id}'; render();">Jornada</button>
-              ${p.movimentacoes?.length ? `<button class="btn btn-ghost btn-sm" onclick="_verHistoricoColabId = _verHistoricoColabId==='${p.id}'?null:'${p.id}'; render();">Histórico (${p.movimentacoes.length})</button>` : ''}
+            <td class="col-principal celula-pessoa"><b>${escaparHtml(p.nome)}</b></td>
+            <td class="small-muted" data-rotulo="Cargo">${cargo ? escaparHtml(cargo.nome) : '—'}</td>
+            <td class="small-muted" data-rotulo="Unidade">${escaparHtml(nomeEstrutura(p.unidadeId))}</td>
+            <td class="small-muted" data-rotulo="Setor">${escaparHtml(nomeEstrutura(p.setorId))}</td>
+            <td class="col-acoes"><div class="acoes-linha">
               <button class="btn btn-ghost btn-sm" onclick="_checkinColabId = _checkinColabId==='${p.id}'?null:'${p.id}'; render();">Check-in (${state.feedbackContinuo.filter((f) => f.colaboradorId === p.id).length})</button>
-            </td>
+              ${menuAcoes(
+                [
+                  {
+                    rotulo: emMovimento ? 'Cancelar movimentação' : 'Promover / Movimentar',
+                    onclick: `_movimentarColabId='${emMovimento ? '' : p.id}'; render();`,
+                  },
+                  {
+                    rotulo: 'Jornada de trabalho',
+                    onclick: `_editarJornadaColabId = _editarJornadaColabId==='${p.id}'?null:'${p.id}'; render();`,
+                  },
+                  p.movimentacoes?.length && {
+                    rotulo: `Histórico (${p.movimentacoes.length})`,
+                    onclick: `_verHistoricoColabId = _verHistoricoColabId==='${p.id}'?null:'${p.id}'; render();`,
+                  },
+                ],
+                `Ações para ${p.nome}`
+              )}
+            </div></td>
           </tr>
           ${emMovimento ? renderFormMovimentacao(p, cargosAprovados, unidades, setores, contasGestor) : ''}
           ${_editarJornadaColabId === p.id ? renderFormJornada(p) : ''}
@@ -288,18 +302,25 @@ function pageColaboradores() {
   });
 
   return `
-    <div class="page-head">
-      <div class="eyebrow">Etapa 06 · Pessoas</div>
-      <h1>Colaboradores</h1>
-      <p class="page-desc">Vínculo obrigatório (critério de aceite do módulo Colaboradores — PRD Cap. 5): unidade, setor, gestor direto, cargo e versão do Desenho de Cargo. Sem todos esses campos preenchidos, o colaborador não pode participar de um ciclo de avaliação.</p>
-    </div>
+    ${cabecalhoTela({
+      grupo: 'Pessoas',
+      titulo: 'Colaboradores',
+      frase:
+        'Quem trabalha na empresa, com cargo, setor e gestor. Com esses dados completos, a pessoa pode entrar num ciclo de avaliação.',
+      acoes: podeCadastrar
+        ? `<button class="btn btn-primary" onclick="document.getElementById('cadastrar-colaborador').scrollIntoView({behavior:'smooth',block:'start'});setTimeout(()=>document.getElementById('p_nome')?.focus(),350);">Cadastrar colaborador</button>`
+        : '',
+    })}
 
     ${(() => {
       const { plano, limite } = limiteColaboradoresDaEmpresa();
       const ativos = state.colaboradores.filter((c) => !c.inativo).length;
       const restam = limite - ativos;
-      const classe = restam <= 0 ? 'lock' : restam <= 2 ? 'info' : 'info';
-      return `<div class="notice ${classe}">Plano <b>${plano}</b>: ${ativos} de ${limite} colaboradores${restam <= 0 ? ' — limite atingido. Faça upgrade para cadastrar mais.' : ` (restam ${restam})`}.</div>`;
+      const pct = Math.min(100, Math.round((ativos / Math.max(1, limite)) * 100));
+      return `<div class="aviso-plano${restam <= 0 ? ' cheio' : ''}">
+        <span>Plano <b>${plano}</b>: ${ativos} de ${limite} colaboradores ativos${restam <= 0 ? '. Limite atingido: para cadastrar mais, mude de plano em Pagamento.' : restam <= 2 ? `. ${restam === 1 ? 'Resta 1 vaga' : `Restam ${restam} vagas`} no plano.` : '.'}</span>
+        <span class="medidor" aria-hidden="true"><span style="width:${pct}%"></span></span>
+      </div>`;
     })()}
 
     ${
@@ -320,14 +341,14 @@ function pageColaboradores() {
         : ''
     }
 
-    <div class="card">
+    <div class="card" id="cadastrar-colaborador">
       <h3>Cadastrar colaborador</h3>
       ${
         podeCadastrar
           ? `
       <div class="grid2">
         <div class="field"><label>Nome completo</label><input id="p_nome"></div>
-        <div class="field"><label>Cargo (Desenho publicado)</label>
+        <div class="field"><label>Cargo</label>
           <select id="p_cargo">${cargosAprovados.map((c) => `<option value="${c.id}">${escaparHtml(c.nome)} (v${c.desenho.versao})</option>`).join('')}</select>
         </div>
         <div class="field"><label>Unidade</label>
@@ -336,10 +357,10 @@ function pageColaboradores() {
         <div class="field"><label>Setor / equipe</label>
           <select id="p_setor">${setores.map((n) => `<option value="${n.id}">${escaparHtml(n.nome)} (${NIVEL_LABEL[n.tipo]})</option>`).join('')}</select>
         </div>
-        <div class="field"><label>Gestor direto <small>(obrigatório — conta de login já convidada)</small></label>
+        <div class="field"><label>Gestor direto <small>(precisa ter acesso ao sistema)</small></label>
           <select id="p_gestor_perfil">${contasGestor.map((pf) => `<option value="${pf.id}">${pf.nome || '(sem nome)'} — ${PAPEL_LABEL_UI[pf.papel]}</option>`).join('')}</select>
         </div>
-        <div class="field"><label>Conta de login desta pessoa <small>(opcional — Líder, RH e Administrador também podem ser vinculados aqui, pra terem seu próprio ciclo de avaliação)</small></label>
+        <div class="field"><label>Acesso desta pessoa ao sistema <small>(opcional; ligue aqui também gestores e RH que serão avaliados)</small></label>
           <select id="p_perfil">
             <option value="">— sem conta vinculada —</option>
             ${contasColaborador.map((pf) => `<option value="${pf.id}">${pf.nome || '(sem nome)'} — ${PAPEL_LABEL_UI[pf.papel]}</option>`).join('')}
@@ -356,7 +377,14 @@ function pageColaboradores() {
       `
           : `
       <div class="empty">
-        Antes de cadastrar um colaborador, complete: ${!cargosAprovados.length ? '<b>ao menos um Desenho de Cargo publicado</b>, ' : ''}${!unidades.length ? '<b>ao menos uma Unidade</b> (Estrutura Organizacional), ' : ''}${!setores.length ? '<b>ao menos um Setor/Equipe</b>, ' : ''}${!contasGestor.length ? '<b>ao menos uma conta de Dono/RH/Gestor convidada</b> (Usuários & Acesso)' : ''}.
+        Para cadastrar colaboradores, falta: ${[
+          !cargosAprovados.length && '<b>publicar um cargo</b> (Cargos)',
+          !unidades.length && '<b>criar uma unidade</b> (Estrutura)',
+          !setores.length && '<b>criar um setor ou equipe</b> (Estrutura)',
+          !contasGestor.length && '<b>convidar um gestor ou alguém do RH</b> (Usuários)',
+        ]
+          .filter(Boolean)
+          .join(', ')}.
       </div>`
       }
     </div>
@@ -364,7 +392,7 @@ function pageColaboradores() {
     ${podeCadastrar ? renderImportacaoLote() : ''}
 
     <div class="card">
-      <h3>Colaboradores cadastrados</h3>
+      <div class="card-topo"><h3>Colaboradores cadastrados<span class="contagem">${state.colaboradores.filter((c) => !c.inativo).length} ativos</span></h3></div>
       ${
         _termoBuscaGlobal
           ? `<div class="notice info" style="display:flex;justify-content:space-between;align-items:center;">
@@ -380,37 +408,50 @@ function pageColaboradores() {
                 ? state.colaboradores.filter((p) => p.nome.toLowerCase().includes(_termoBuscaGlobal.toLowerCase()))
                 : state.colaboradores;
               if (!listaFiltrada.length) return '<div class="empty">Nenhum colaborador encontrado com esse nome.</div>';
-              return `<table><thead><tr><th>Nome</th><th>Cargo</th><th>Unidade</th><th>Setor</th><th>Gestor direto</th><th>Status</th><th></th></tr></thead><tbody>
+              return `<table class="tabela-responsiva"><thead><tr><th>Nome</th><th>Cargo</th><th>Unidade · Setor</th><th>Gestor direto</th><th>Situação</th><th><span class="sr-only">Ações</span></th></tr></thead><tbody>
         ${listaFiltrada
           .map((p) => {
             const cargo = state.cargos.find((c) => c.id === p.cargoId);
             const emMovimento = _movimentarColabId === p.id;
             return `
           <tr style="${p.inativo ? 'opacity:.6;' : ''}">
-            <td><b>${escaparHtml(p.nome)}</b></td>
-            <td class="small-muted">${cargo ? cargo.nome + (p.versaoCargoVinculada ? ' (v' + p.versaoCargoVinculada + ')' : ' <span style="color:var(--iniciar-texto);">(vínculo desatualizado — use Movimentar)</span>') : '—'}</td>
-            <td class="small-muted">${nomeEstrutura(p.unidadeId)}</td>
-            <td class="small-muted">${nomeEstrutura(p.setorId)}</td>
-            <td class="small-muted">${p.gestorPerfilId ? nomePerfil(p.gestorPerfilId) : '—'}</td>
-            <td>${p.anonimizado ? '<span class="pill pill-neutral">Anonimizado</span>' : p.inativo ? '<span class="pill pill-iniciar">Desligado</span>' : '<span class="pill pill-alavancar">Ativo</span>'}</td>
-            <td>
+            <td class="col-principal celula-pessoa"><b>${escaparHtml(p.nome)}</b></td>
+            <td class="small-muted" data-rotulo="Cargo">${cargo ? escaparHtml(cargo.nome) + (p.versaoCargoVinculada ? '' : ' <span style="color:var(--iniciar-texto);">(cargo mudou: use Movimentar)</span>') : '—'}</td>
+            <td class="small-muted" data-rotulo="Unidade · Setor">${escaparHtml(nomeEstrutura(p.unidadeId))} · ${escaparHtml(nomeEstrutura(p.setorId))}</td>
+            <td class="small-muted" data-rotulo="Gestor direto">${p.gestorPerfilId ? escaparHtml(nomePerfil(p.gestorPerfilId)) : '—'}</td>
+            <td data-rotulo="Situação">${p.anonimizado ? '<span class="pill pill-neutral">Anonimizado</span>' : p.inativo ? '<span class="pill pill-iniciar">Desligado</span>' : '<span class="pill pill-alavancar">Ativo</span>'}</td>
+            <td class="col-acoes">
               ${
                 !p.anonimizado
-                  ? `
-                <button class="btn btn-ghost btn-sm" onclick="_movimentarColabId='${emMovimento ? '' : p.id}'; render();">${emMovimento ? 'Cancelar' : 'Movimentar'}</button>
-                <button class="btn btn-ghost btn-sm" onclick="_editarJornadaColabId = _editarJornadaColabId==='${p.id}'?null:'${p.id}'; render();">Jornada</button>
-                ${!p.perfilId ? `<button class="btn btn-ghost btn-sm" onclick="_criarAcessoColabId = _criarAcessoColabId==='${p.id}'?null:'${p.id}'; render();">Criar acesso sem e-mail</button>` : ''}
-                ${p.movimentacoes && p.movimentacoes.length ? `<button class="btn btn-ghost btn-sm" onclick="_verHistoricoColabId = _verHistoricoColabId==='${p.id}'?null:'${p.id}'; render();">Histórico (${p.movimentacoes.length})</button>` : ''}
-                ${
-                  !p.inativo
-                    ? `<button class="btn btn-ghost btn-sm" onclick="desligarColaborador('${p.id}')">Desligar</button>`
-                    : `
-                  <button class="btn btn-ghost btn-sm" style="color:var(--alavancar-texto);" onclick="religarColaborador('${p.id}')">Religar</button>
-                  <button class="btn btn-ghost btn-sm" style="color:var(--iniciar-texto);" onclick="confirmarAnonimizacao('${p.id}')">Anonimizar (LGPD)</button>
-                `
-                }
-              `
-                  : '<span class="small-muted">Dados pessoais removidos — histórico estatístico preservado</span>'
+                  ? `<div class="acoes-linha">${menuAcoes(
+                      [
+                        {
+                          rotulo: emMovimento ? 'Cancelar movimentação' : 'Movimentar (cargo, setor, gestor)',
+                          onclick: `_movimentarColabId='${emMovimento ? '' : p.id}'; render();`,
+                        },
+                        {
+                          rotulo: 'Jornada de trabalho',
+                          onclick: `_editarJornadaColabId = _editarJornadaColabId==='${p.id}'?null:'${p.id}'; render();`,
+                        },
+                        !p.perfilId && {
+                          rotulo: 'Criar acesso sem e-mail',
+                          onclick: `_criarAcessoColabId = _criarAcessoColabId==='${p.id}'?null:'${p.id}'; render();`,
+                        },
+                        p.movimentacoes?.length && {
+                          rotulo: `Histórico (${p.movimentacoes.length})`,
+                          onclick: `_verHistoricoColabId = _verHistoricoColabId==='${p.id}'?null:'${p.id}'; render();`,
+                        },
+                        !p.inativo && { rotulo: 'Desligar', onclick: `desligarColaborador('${p.id}')`, perigo: true },
+                        p.inativo && { rotulo: 'Religar', onclick: `religarColaborador('${p.id}')`, sucesso: true },
+                        p.inativo && {
+                          rotulo: 'Anonimizar (LGPD)',
+                          onclick: `confirmarAnonimizacao('${p.id}')`,
+                          perigo: true,
+                        },
+                      ],
+                      `Ações para ${p.nome}`
+                    )}</div>`
+                  : '<span class="small-muted">Dados pessoais removidos</span>'
               }
             </td>
           </tr>
@@ -454,7 +495,7 @@ function addColaborador() {
   const perfilVinculado = document.getElementById('p_perfil').value || null;
   if (!cargoId || !unidadeId || !setorId || !gestorPerfilId) {
     showToast(
-      'Todos os vínculos (cargo, unidade, setor, gestor direto) são obrigatórios — critério de aceite do módulo Colaboradores.'
+      'Preencha cargo, unidade, setor e gestor direto: sem eles a pessoa não pode entrar num ciclo de avaliação.'
     );
     return;
   }

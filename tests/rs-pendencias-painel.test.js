@@ -84,10 +84,10 @@ test('mostra o que há para fazer, com a contagem, para Administrador e RH', () 
     const h = cartao(c);
     assert.ok(h.includes('Recrutamento: o que fazer hoje'), papel);
     assert.ok(
-      h.includes('1 vaga(s) para aprovar') &&
-        h.includes('2 candidato(s) para triar') &&
-        h.includes('1 resultado(s) enviado(s) pelo candidato') &&
-        h.includes('1 aprovado(s) para contratar'),
+      h.includes('1 vaga para aprovar') &&
+        h.includes('2 candidatos para triar') &&
+        h.includes('1 resultado enviado pelo candidato') &&
+        h.includes('1 aprovado para contratar'),
       papel
     );
   }
@@ -189,5 +189,5 @@ test('regressão: a faixa do próprio Processo seletivo continua igual (mesma li
     candidatos: [cand({ id: 'a', etapa: 'nova' })],
     requisicoes: [{ id: 'v1', codigo: 'R1', cargoId: 'cg', status: 'aprovada', etapasAtivas: ['triagem'] }],
   });
-  assert.ok(rodar(c, 'faixaPendenciasHtml(true)').includes('1 candidato(s) para triar'));
+  assert.ok(rodar(c, 'faixaPendenciasHtml(true)').includes('1 candidato para triar'));
 });
