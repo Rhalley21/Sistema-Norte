@@ -4,6 +4,14 @@ Registro de versões da própria plataforma (não confundir com o versionamento
 de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
+## Página inicial nova (index.html)
+
+- **Nas cores do sistema**: a página de vendas usava um azul genérico (`#2563eb`) e um marinho diferente do logo. Agora segue os mesmos tokens do NORTE: papel `#f6f7f9`, cartões brancos, azul-norte `#092646` e o dourado-estrela `#cba228` só nos destaques. Títulos em Source Serif 4, corpo em Inter.
+- **Painel "Acontecendo agora"** no topo: alterna sozinho (ou pelas abas) entre um **ponto sendo batido** no totem (QR lido → selfie → entrada registrada) e uma **avaliação sendo feita** (competências → nota ponderada → diagnóstico → PDI gerado). Inclina levemente com o mouse.
+- **Os 9 módulos** em cartões com descrição e recursos, **Como funciona** em 3 passos, **planos** com mensalidade e implantação, o que todos incluem, **teste grátis** e **dúvidas**.
+- O campo de e-mail do topo leva para o formulário de teste grátis já com o e-mail preenchido. O formulário, o reCAPTCHA, a função `teste-gratis`, o botão fixo no celular e o WhatsApp (`CTA_URL`) continuam os mesmos.
+- Respeita "reduzir movimento" do sistema operacional e funciona no celular.
+
 ## v0.133.0 — Estrela-guia, fase 2: as telas principais
 
 - **Cabeçalho padrão de tela** (`cabecalhoTela`): grupo do menu, título, **uma frase** do que a tela faz e a **ação principal à direita** (Colaboradores, Ciclos, R&S — Recrutamento, NR1). No celular a ação desce para baixo da frase.
