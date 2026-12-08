@@ -469,6 +469,8 @@ async function iniciarComSessao(sessao) {
   trialAte = empresaCheck?.trial_ate || null;
   // Módulo de Ponto é liga/desliga por Empresa (ver sql/21-ponto-por-empresa.sql).
   pontoHabilitado = !!empresaCheck?.ponto_habilitado;
+  // Somente ponto: num pedido à parte, para a entrada não travar se o SQL 48 ainda não foi rodado.
+  await carregarSomentePonto(empresaIdAtual);
 
   registrarAuditoria('usuario.login', { papel: meuPapelReal });
 

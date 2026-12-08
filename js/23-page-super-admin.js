@@ -67,6 +67,7 @@ let _superAdminNovoPonto = false; // escolha sim/não do módulo Ponto pra empre
 async function carregarDadosSuperAdmin() {
   _superAdminCarregando = true;
   render();
+  await carregarSomentePontoSuperAdmin(); // à parte: não atrapalha a lista se o SQL 48 ainda não foi rodado
   const [
     { data: empresas, error: erroEmpresas },
     { data: codigos, error: erroCodigos },
@@ -809,7 +810,7 @@ function pageSuperAdmin() {
                 }
               }
               return `<tr>
-            <td><b>${escaparHtml(e.nome_fantasia) || '(sem nome ainda)'}</b>${e.id === empresaIdAtual ? ' <span class="pill pill-neutral">sua empresa</span>' : ''}</td>
+            <td><b>${escaparHtml(e.nome_fantasia) || '(sem nome ainda)'}</b>${e.id === empresaIdAtual ? ' <span class="pill pill-neutral">sua empresa</span>' : ''}${seloSomentePonto(e.id)}</td>
             <td class="small-muted">${e.cnpj || '—'}</td>
             <td>${e.acesso_suspenso ? '<span class="pill pill-iniciar">Suspensa</span>' : '<span class="pill pill-alavancar">Ativa</span>'}</td>
             <td>${seloTeste}</td>
@@ -818,7 +819,7 @@ function pageSuperAdmin() {
             <td style="display:flex;gap:6px;justify-content:flex-end;">${
               e.id === empresaIdAtual
                 ? '<span class="small-muted">Não é possível suspender aqui</span>'
-                : `${cobrancaBotaoConfirmar(e.id, e.nome_fantasia)}${
+                : `${cobrancaBotaoConfirmar(e.id, e.nome_fantasia)}${botaoSomentePonto(e.id, e.nome_fantasia)}${
                     !e.is_pagante && e.trial_ate && !cobrancaTemAssinaturaPendente(e.id)
                       ? `<button class="btn btn-sm btn-primary" onclick="marcarEmpresaComoPagante('${e.id}','${escaparParaOnclick(e.nome_fantasia)}')">Marcar como pagante</button>`
                       : ''

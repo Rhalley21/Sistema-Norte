@@ -1,4 +1,6 @@
 function renderRoute() {
+  // Empresa só com o ponto: qualquer outra tela (por link, atalho ou botão antigo) volta para o painel.
+  if (somentePonto && !rotaPermitidaSomentePonto(state.route)) state.route = 'dashboard_role';
   switch (state.route) {
     case 'empresa':
       return pageEmpresa();
@@ -19,7 +21,7 @@ function renderRoute() {
     case 'acompanhamento':
       return pageAcompanhamento();
     case 'colaboradores':
-      return pageColaboradores();
+      return somentePonto ? pageColaboradoresPonto() : pageColaboradores();
     case 'ponto':
       return pontoHabilitado
         ? pagePonto()
@@ -546,6 +548,7 @@ function renderPendenciasColaborador() {
 }
 
 function pageDashboard() {
+  if (somentePonto) return pageDashboardPonto(); // empresa só com o ponto (js/60)
   const totalCiclos = state.ciclos.length;
   const abertos = state.ciclos.filter((c) => c.estado === 'Aberto' || c.estado === 'Em Consolidação').length;
   const pdisAtivos = state.ciclos.filter((c) => c.pdiDesenvolvimento || c.pdiMentalidade).length;

@@ -4,6 +4,16 @@ Registro de versões da própria plataforma (não confundir com o versionamento
 de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
+
+## v0.136.0 — Empresa "Somente ponto"
+
+- **Chave por empresa, só o Super Admin muda** (`empresas.somente_ponto`, sql/48): botão **Somente ponto** / **Liberar sistema completo** na lista de empresas do Super Admin, com o selo "Somente ponto". Ligar também liga o ponto. A empresa não consegue mudar a chave (o gatilho de proteção de empresas recusa) e o banco recusa "somente ponto" sem o ponto ligado.
+- **Menu só com o ponto**: cadastro da empresa, usuários, colaboradores, ponto, totem, conferência, folha de papel, configurações, pagamento, auditoria e ajuda. Qualquer outra tela volta ao painel.
+- **Cadastro simples de colaborador** (js/60-somente-ponto.js): nome, função escrita à mão, admissão, usuário e jornada, sem estrutura, cargo nem desenho de cargo; recusa saída antes da entrada, almoço pela metade ou invertido e usuário já ligado a outra pessoa; respeita o limite do plano. Reaproveita jornada, criar acesso sem e-mail, histórico, desligar, religar e anonimizar da tela completa.
+- **Painel do ponto**: primeiros passos (cadastrar, criar acesso, conferir jornadas) com o próximo em dourado, atalhos e o resumo de 30 dias; líder e colaborador abrem direto no bater ponto.
+- **Entrada segura**: a chave é lida num pedido à parte, tolerante a erro; se o SQL 48 ainda não tiver sido rodado, todo mundo continua entrando.
+- Guia: docs/SOMENTE-PONTO.md. Testes: tests/somente-ponto-cliente.test.js e tests/somente-ponto-banco.test.js (Postgres de verdade).
+
 ## Página inicial nova (index.html)
 
 - **Nas cores do sistema**: a página de vendas usava um azul genérico (`#2563eb`) e um marinho diferente do logo. Agora segue os mesmos tokens do NORTE: papel `#f6f7f9`, cartões brancos, azul-norte `#092646` e o dourado-estrela `#cba228` só nos destaques. Títulos em Source Serif 4, corpo em Inter.

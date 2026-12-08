@@ -3049,3 +3049,13 @@ td.col-acoes {
 .passos-feitos[open] > summary {
   margin-bottom: 2px;
 }
+
+/* Somente ponto (v0.136.0): os cinco campos da jornada numa linha no computador e em duas colunas no celular */
+.jornada-ponto {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@media (max-width: 880px) {
+  .jornada-ponto {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

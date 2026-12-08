@@ -63,6 +63,7 @@ function stepsVisiveis() {
   return STEPS_BASE.filter((s) => {
     if (s.apenasSuperAdmin) return souSuperAdmin;
     if (s.apenasSePontoHabilitado && !pontoHabilitado) return false;
+    if (somentePonto && !rotaPermitidaSomentePonto(s.id)) return false; // empresa só com o ponto (js/60)
     if (!s.papeis) return true;
     if (s.papeis.includes(meuPapelReal)) return true;
     // RNF002 — exceções configuráveis pelo Administrador
@@ -93,6 +94,7 @@ function stepUnlocked(id) {
     case 'meu_desenvolvimento':
       return true;
     case 'colaboradores':
+      if (somentePonto) return true; // no modo somente ponto o cadastro não depende de cargo
       return state.cargos.some((c) => c.desenho.aprovado && !c.descontinuado);
     case 'acompanhamento':
       return true;
