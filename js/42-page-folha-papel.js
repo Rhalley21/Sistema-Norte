@@ -89,11 +89,9 @@ function folhaMinutosTrabalhados(marcacoes) {
 //   - falta: conta como falta
 //   - dia útil sem nenhuma marcação e sem tipo: vai pra "semRegistro" (o RH
 //     decide: não é falta nem presença até alguém conferir)
-function folhaResumo(dias, jornada, competencia) {
+// escala e perfilId (opcionais, v0.137.0): feriados e folgas (js/62) e o horário de cada dia da semana (js/61).
+function folhaResumo(dias, jornada, competencia, escala, perfilId) {
   const j = jornada || {};
-  const tol = Number(j.toleranciaMin) || 0;
-  const entradaPrevista = folhaMinutos(j.entrada);
-  const saidaPrevista = folhaMinutos(j.saida);
   const porDia = {};
   (dias || []).forEach((d) => {
     if (d && d.dia) porDia[d.dia] = d;
@@ -114,6 +112,12 @@ function folhaResumo(dias, jornada, competencia) {
   for (let dia = 1; dia <= n; dia++) {
     const d = porDia[dia] || {};
     const tipo = d.tipo || 'trabalhado';
+    const diaISO = `${competencia}-${String(dia).padStart(2, '0')}`;
+    const jd = jornada ? jornadaDoDia(j, diaISO, escala, perfilId) : null;
+    // dia em que a pessoa deveria trabalhar: com a semana cadastrada, vale ela (e folga/feriado); sem, segunda a sexta
+    const deveTrabalhar = jd
+      ? jd.trabalha !== false && (j.semana ? true : folhaEhDiaUtil(competencia, dia))
+      : folhaEhDiaUtil(competencia, dia);
     if (FOLHA_TIPOS_ABONADOS.includes(tipo)) {
       r.abonados++;
       continue;
@@ -124,7 +128,7 @@ function folhaResumo(dias, jornada, competencia) {
     }
     const validas = folhaMarcacoesValidas(d.marcacoes);
     if (!validas.length) {
-      if (folhaEhDiaUtil(competencia, dia)) r.semRegistro.push(dia);
+      if (deveTrabalhar) r.semRegistro.push(dia);
       continue;
     }
     r.diasTrabalhados++;
@@ -135,6 +139,14 @@ function folhaResumo(dias, jornada, competencia) {
     // Turno que atravessa a meia-noite não dá pra comparar com um horário
     // de jornada "de dia" — fica só nas horas trabalhadas.
     if (t.atravessa) continue;
+    // folga, feriado ou dia de descanso: sem atraso, e o que trabalhou é hora extra
+    if (jd && jd.trabalha === false) {
+      if (t.completo) r.extraMin += t.minutos;
+      continue;
+    }
+    const tol = Number((jd || j).toleranciaMin) || 0;
+    const entradaPrevista = folhaMinutos((jd || j).entrada);
+    const saidaPrevista = folhaMinutos((jd || j).saida);
     const mins = validas.map(folhaMinutos);
     if (entradaPrevista !== null) r.atrasoMin += Math.max(0, mins[0] - entradaPrevista - tol);
     if (saidaPrevista !== null && t.completo) r.extraMin += Math.max(0, mins[mins.length - 1] - saidaPrevista - tol);
@@ -354,6 +366,9 @@ function folhaCompetenciaAtual() {
 function folhaRotuloCompetencia(c) {
   const [ano, mes] = c.split('-');
   return `${mes}/${ano}`;
+}
+function folhaPerfilDe(colaboradorId) {
+  return ((state.colaboradores || []).find((c) => c.id === colaboradorId) || {}).perfilId || null;
 }
 function folhaJornadaDe(colaboradorId) {
   const colab = (state.colaboradores || []).find((c) => c.id === colaboradorId);
@@ -638,7 +653,13 @@ async function folhaSalvarRascunho(silencioso = false) {
 async function folhaConfirmar() {
   const f = _folhaAberta;
   if (!f || f.status === 'confirmada') return;
-  const r = folhaResumo(f.dias, folhaJornadaDe(f.colaborador_id), f.competencia);
+  const r = folhaResumo(
+    f.dias,
+    folhaJornadaDe(f.colaborador_id),
+    f.competencia,
+    state.pontoEscala,
+    folhaPerfilDe(f.colaborador_id)
+  );
   const avisos = [];
   if (!f.imagens.length) avisos.push('Nenhuma foto foi enviada — não vai existir comprovante do papel nesta folha.');
   if (r.semRegistro.length)
@@ -732,7 +753,13 @@ async function folhaExportarPdf() {
   await garantirJsPDF();
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF();
-  const r = folhaResumo(f.dias, folhaJornadaDe(f.colaborador_id), f.competencia);
+  const r = folhaResumo(
+    f.dias,
+    folhaJornadaDe(f.colaborador_id),
+    f.competencia,
+    state.pontoEscala,
+    folhaPerfilDe(f.colaborador_id)
+  );
   const n = folhaDiasDoMes(f.competencia);
   const porDia = {};
   f.dias.forEach((d) => (porDia[d.dia] = d));
@@ -817,7 +844,13 @@ async function folhaExportarConsolidado() {
   await garantirXLSX();
   const decimal = (min) => Math.round((min / 60) * 100) / 100;
   const linhas = _folhasPapel.map((f) => {
-    const r = folhaResumo(f.dias, folhaJornadaDe(f.colaborador_id), f.competencia);
+    const r = folhaResumo(
+      f.dias,
+      folhaJornadaDe(f.colaborador_id),
+      f.competencia,
+      state.pontoEscala,
+      folhaPerfilDe(f.colaborador_id)
+    );
     return {
       Colaborador: f.colaborador_nome,
       Competência: folhaRotuloCompetencia(f.competencia),
@@ -1174,7 +1207,13 @@ function folhaConfiancaHtml(d, editavel) {
 function folhaResumoHtml() {
   const f = _folhaAberta;
   if (!f) return '';
-  const r = folhaResumo(f.dias, folhaJornadaDe(f.colaborador_id), f.competencia);
+  const r = folhaResumo(
+    f.dias,
+    folhaJornadaDe(f.colaborador_id),
+    f.competencia,
+    state.pontoEscala,
+    folhaPerfilDe(f.colaborador_id)
+  );
   const item = (rotulo, valor, destaque) =>
     `<div><div class="small-muted" style="font-size:12px;">${rotulo}</div><div style="font-size:18px;font-weight:600;${destaque || ''}">${valor}</div></div>`;
   const pendencias = [];
@@ -1452,7 +1491,13 @@ function renderListaFolhas() {
 
   const linhas = _folhasPapel
     .map((f) => {
-      const r = folhaResumo(f.dias, folhaJornadaDe(f.colaborador_id), f.competencia);
+      const r = folhaResumo(
+        f.dias,
+        folhaJornadaDe(f.colaborador_id),
+        f.competencia,
+        state.pontoEscala,
+        folhaPerfilDe(f.colaborador_id)
+      );
       const pend = r.semRegistro.length + r.incompletos.length + r.suspeitos.length;
       return `<tr>
         <td><b>${escaparHtml(f.colaborador_nome)}</b></td>

@@ -114,6 +114,8 @@ function pageConferenciaPonto() {
       <p class="page-desc">Confira as batidas com a foto de cada registro. A identificação é pela conta de login; a foto serve para o RH validar visualmente quem bateu.</p>
     </div>
 
+    ${typeof renderRostoPendentes === 'function' ? renderRostoPendentes() : ''}
+
     <div class="card">
       <div class="grid3" style="align-items:end;">
         <div class="field"><label>De</label><input type="date" value="${_confInicio}" onchange="_confInicio=this.value;"></div>

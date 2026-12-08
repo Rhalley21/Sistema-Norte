@@ -56,7 +56,7 @@ const PAYLOAD_A = {
   rs: { candidatos: [{ id: 'cand1', nome: 'Candidata' }] },
 };
 
-async function criarBancoReal({ com45, com46, com47, com48 }) {
+async function criarBancoReal({ com45, com46, com47, com48, com49, com50 }) {
   const { PGlite } = await import('@electric-sql/pglite');
   const db = new PGlite();
   await db.exec(`
@@ -80,7 +80,14 @@ async function criarBancoReal({ com45, com46, com47, com48 }) {
     ...(com46 ? ['46'] : []),
     ...(com47 ? ['47'] : []),
     ...(com48 ? ['48'] : []),
+    ...(com49 ? ['49'] : []),
+    ...(com50 ? ['22', '50'] : []),
   ];
+  // o sql/22 usa gen_random_bytes (pgcrypto, que o Supabase já tem); no banco de teste, uma versão equivalente
+  if (com50)
+    await db.exec(
+      "create or replace function gen_random_bytes(n int) returns bytea language sql as $$ select decode(md5(random()::text) || md5(random()::text), 'hex') $$;"
+    );
   for (const prefixo of arquivos) {
     const nome = fs.readdirSync(SQL).find((f) => f.startsWith(`${prefixo}-`));
     await db.exec(fs.readFileSync(path.join(SQL, nome), 'utf8').replace(/create extension[^;]*;/gi, ''));

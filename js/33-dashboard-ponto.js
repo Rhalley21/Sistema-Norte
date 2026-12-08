@@ -66,7 +66,7 @@ async function carregarDashPonto() {
     let atrasoPessoa = 0;
     let extraPessoa = 0;
     Object.keys(porDia).forEach((dia) => {
-      const analise = analisarDiaVsJornada(porDia[dia], jornada);
+      const analise = analisarDiaVsJornada(porDia[dia], jornadaDoDia(jornada, dia, state.pontoEscala, perfilId));
       if (analise) {
         atrasoPessoa += analise.atrasoMin;
         extraPessoa += analise.extraMin;

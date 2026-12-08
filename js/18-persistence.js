@@ -15,6 +15,7 @@ const PERSIST_KEYS = [
   'pesquisasClima',
   'nr1',
   'rs',
+  'pontoEscala', // folgas e feriados do ponto (sql/49): só Administrador e RH gravam
 ];
 
 let _salvarTimer = null;
@@ -59,6 +60,7 @@ const AREAS_GRAVAVEIS_POR_PAPEL = {
     'pesquisasClima',
     'nr1',
     'rs',
+    'pontoEscala',
   ],
   rh: [
     'estrutura',
@@ -72,12 +74,24 @@ const AREAS_GRAVAVEIS_POR_PAPEL = {
     'pesquisasClima',
     'nr1',
     'rs',
+    'pontoEscala',
   ],
   lider: ['colaboradores', 'bancoAcoes', 'ciclos', 'feedbackContinuo', 'pesquisasClima', 'rs'],
   colaborador: ['colaboradores', 'bancoAcoes', 'ciclos', 'feedbackContinuo', 'pesquisasClima'],
 };
 function areasGravaveisDoPapel() {
   return AREAS_GRAVAVEIS_POR_PAPEL[meuPapelReal] || [];
+}
+
+// Áreas que nasceram depois (ex.: pontoEscala, v0.137.0): num documento que ainda não tem a área, ela vale o padrão vazio
+// dos dois lados (no estado e na base). Sem isso, toda empresa antiga "mudaria" a área só por abrir o sistema.
+const AREAS_COM_PADRAO_VAZIO = { pontoEscala: () => ({ feriados: [], folgas: [] }) };
+function completarAreasNovas(payload) {
+  const p = { ...(payload || {}) };
+  Object.keys(AREAS_COM_PADRAO_VAZIO).forEach((k) => {
+    if (p[k] === undefined || p[k] === null) p[k] = AREAS_COM_PADRAO_VAZIO[k]();
+  });
+  return p;
 }
 
 function payloadAtualDoEstado() {
@@ -199,11 +213,17 @@ async function reverterAreasRejeitadas(areas) {
     .eq('empresa_id', empresaIdAtual)
     .maybeSingle();
   if (!error && data && data.payload) {
+    const doServidor = completarAreasNovas(data.payload);
     areas.forEach((k) => {
-      if (data.payload[k] !== undefined) state[k] = data.payload[k];
+      if (doServidor[k] !== undefined) state[k] = doServidor[k];
       _baseEstado[k] = clonarPayloadEstado({ v: state[k] }).v;
       _baseCanon[k] = canonicoEstado(state[k]);
     });
+  }
+  // Administrador e RH PODEM gravar folgas e feriados; se o banco recusou, é porque o sql/49 ainda não rodou.
+  if (areas.includes('pontoEscala') && ['owner', 'rh'].includes(meuPapelReal)) {
+    showToast('As folgas e os feriados não foram salvos: falta rodar o SQL 49 no banco. Avise o suporte da INETRIS.');
+    return;
   }
   showToast(`Algumas alterações não foram salvas porque o seu perfil não pode alterar: ${areas.join(', ')}.`);
 }
@@ -220,7 +240,7 @@ async function combinarComServidor() {
     avisarFalhaAoSalvar(error);
     return false;
   }
-  const remoto = (data && data.payload) || {};
+  const remoto = data && data.payload && Object.keys(data.payload).length ? completarAreasNovas(data.payload) : {};
   const { estado, conflitos } = mesclarEstadoRemoto({
     base: _baseEstado,
     meu: payloadAtualDoEstado(),
@@ -326,13 +346,15 @@ async function carregarEstado() {
     // seguir como se os dados estivessem carregados (ver iniciarComSessao).
     throw new Error('Não foi possível carregar os dados da empresa. Verifique sua conexão e tente novamente.');
   }
-  if (data && data.payload && Object.keys(data.payload).length) {
+  const existeDocumento = !!(data && data.payload && Object.keys(data.payload).length);
+  const payloadCarregado = existeDocumento ? completarAreasNovas(data.payload) : {};
+  if (existeDocumento) {
     PERSIST_KEYS.forEach((k) => {
-      if (data.payload[k] !== undefined) state[k] = data.payload[k];
+      if (payloadCarregado[k] !== undefined) state[k] = payloadCarregado[k];
     });
   }
   garantirIndicadoresPadraoCultura();
-  marcarBaseDoServidor((data && data.payload) || {}, data && data.versao);
+  marcarBaseDoServidor(payloadCarregado, data && data.versao);
   _cargaInicialOk = true; // só agora é seguro permitir salvamentos automáticos
 }
 // Auto-correção: empresas cadastradas antes da introdução dos indicadores

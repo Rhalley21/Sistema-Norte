@@ -14,6 +14,7 @@ const ler = (f) => fs.readFileSync(path.join(raiz, f), 'utf8');
 
 const ARQUIVOS = [
   'js/02-core-helpers.js',
+  'js/61-jornada-dia.js',
   'js/05-navigation.js',
   'js/06-page-usuarios.js',
   'js/24-page-auditoria.js',
@@ -72,6 +73,8 @@ test('o menu da empresa somente ponto mostra só o que serve para o ponto (e o r
     'ponto',
     'totem_ponto',
     'conferencia_ponto',
+    'folgas_ponto',
+    'tablet_ponto',
     'folha_papel',
     'configuracoes',
     'pagamento',
@@ -84,6 +87,8 @@ test('o menu da empresa somente ponto mostra só o que serve para o ponto (e o r
     'colaboradores',
     'ponto',
     'conferencia_ponto',
+    'folgas_ponto',
+    'tablet_ponto',
     'folha_papel',
     'auditoria',
     'central_ajuda',
@@ -114,7 +119,7 @@ test('as rotas fora do pacote voltam para o painel (link antigo, atalho, botão 
   const nav = ler('js/07-router-dashboard.js');
   assert.match(
     nav,
-    /function renderRoute\(\) \{\s*\/\/[^\n]*\n\s*if \(somentePonto && !rotaPermitidaSomentePonto\(state\.route\)\) state\.route = 'dashboard_role';/
+    /function renderRoute\(\) \{[\s\S]{0,400}?\n\s*if \(somentePonto && !rotaPermitidaSomentePonto\(state\.route\)\) state\.route = 'dashboard_role';\n\s*switch \(state\.route\)/
   );
   assert.match(
     nav,
@@ -149,6 +154,16 @@ test('cadastrar pessoa: sem cargo, estrutura nem gestor; com a função escrita,
     almocoInicio: '11:30',
     almocoFim: '12:30',
     toleranciaMin: 10,
+    // segunda a sexta no horário informado; sábado em branco = descanso; domingo descanso
+    semana: {
+      0: null,
+      1: { entrada: '07:30', saida: '16:30', almocoInicio: '11:30', almocoFim: '12:30' },
+      2: { entrada: '07:30', saida: '16:30', almocoInicio: '11:30', almocoFim: '12:30' },
+      3: { entrada: '07:30', saida: '16:30', almocoInicio: '11:30', almocoFim: '12:30' },
+      4: { entrada: '07:30', saida: '16:30', almocoInicio: '11:30', almocoFim: '12:30' },
+      5: { entrada: '07:30', saida: '16:30', almocoInicio: '11:30', almocoFim: '12:30' },
+      6: null,
+    },
   });
   assert.equal(c.movimentacoes[0].tipo, 'Cadastro inicial');
   assert.ok(c.criadoEm || c.criadoPor || Object.keys(c).some((k) => /carimbo|criad/i.test(k)), 'carimbo de quem criou');

@@ -697,35 +697,100 @@ async function criarAcessoSemEmail(colabId) {
   render();
 }
 
+// Jornada por dia da semana (v0.137.0): cada dia com "trabalha", entrada, saída e almoço. Quem tinha o horário único
+// aparece com segunda a sexta nesse horário e o fim de semana de descanso; nada muda até alguém salvar.
+const ORDEM_DIAS_FORM = [1, 2, 3, 4, 5, 6, 0];
+function semanaParaFormulario(j) {
+  if (j.semana) return j.semana;
+  return semanaPadrao(j, null);
+}
 function renderFormJornada(p) {
   const j = p.jornada || JORNADA_PADRAO;
+  const semana = semanaParaFormulario(j);
+  const linhas = ORDEM_DIAS_FORM.map((d) => {
+    const dd = semana[String(d)];
+    const id = (campo) => `jor_${campo}_${d}_${p.id}`;
+    return `<tr>
+        <td><label style="display:flex;gap:8px;align-items:center;margin:0;"><input type="checkbox" id="${id('trab')}" ${dd ? 'checked' : ''}> ${DIAS_SEMANA[d]}</label></td>
+        <td data-rotulo="Entrada"><input id="${id('ent')}" type="text" inputmode="numeric" placeholder="08:00" value="${escaparHtml(dd?.entrada || '')}" aria-label="${DIAS_SEMANA[d]}: entrada"></td>
+        <td data-rotulo="Saída"><input id="${id('sai')}" type="text" inputmode="numeric" placeholder="17:00" value="${escaparHtml(dd?.saida || '')}" aria-label="${DIAS_SEMANA[d]}: saída"></td>
+        <td data-rotulo="Almoço, início"><input id="${id('ai')}" type="text" inputmode="numeric" placeholder="Sem almoço" value="${escaparHtml(dd?.almocoInicio || '')}" aria-label="${DIAS_SEMANA[d]}: início do almoço"></td>
+        <td data-rotulo="Almoço, fim"><input id="${id('af')}" type="text" inputmode="numeric" placeholder="Sem almoço" value="${escaparHtml(dd?.almocoFim || '')}" aria-label="${DIAS_SEMANA[d]}: fim do almoço"></td>
+      </tr>`;
+  }).join('');
   return `
     <tr>
       <td colspan="7">
         <div class="card" style="background:var(--surface-2);margin:0;">
-          <h3 style="font-size:14px;">Jornada de ${escaparHtml(p.nome)} <small>Horário previsto — o controle de ponto compara as batidas com ele</small></h3>
-          <div class="grid3">
-            <div class="field"><label>Entrada prevista <small>(HH:MM)</small></label><input id="jor_entrada_${p.id}" type="text" inputmode="numeric" placeholder="08:00" value="${j.entrada}"></div>
-            <div class="field"><label>Saída prevista <small>(HH:MM)</small></label><input id="jor_saida_${p.id}" type="text" inputmode="numeric" placeholder="17:00" value="${j.saida}"></div>
-            <div class="field"><label>Tolerância (min)</label><input id="jor_tol_${p.id}" type="number" min="0" value="${j.toleranciaMin}"></div>
-            <div class="field"><label>Início do almoço <small>(HH:MM — vazio = sem almoço)</small></label><input id="jor_almoco_ini_${p.id}" type="text" inputmode="numeric" placeholder="12:00" value="${j.almocoInicio || ''}"></div>
-            <div class="field"><label>Fim do almoço <small>(HH:MM)</small></label><input id="jor_almoco_fim_${p.id}" type="text" inputmode="numeric" placeholder="13:00" value="${j.almocoFim || ''}"></div>
+          <h3 style="font-size:14px;">Jornada de ${escaparHtml(p.nome)} <small>O ponto compara as batidas com o horário de cada dia. Dia sem marcar é descanso.</small></h3>
+          <table class="tabela-jornada">
+            <thead><tr><th>Dia</th><th>Entrada</th><th>Saída</th><th>Almoço, início</th><th>Almoço, fim</th></tr></thead>
+            <tbody>${linhas}</tbody>
+          </table>
+          <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-top:12px;">
+            <div class="field" style="margin:0;max-width:180px;"><label for="jor_tol_${p.id}">Tolerância (min)</label><input id="jor_tol_${p.id}" type="number" min="0" max="60" value="${Number(j.toleranciaMin) || 0}"></div>
+            <button class="btn btn-ghost" onclick="copiarSegundaParaDiasUteis('${p.id}')">Copiar segunda para terça a sexta</button>
+            <button class="btn btn-primary" onclick="salvarJornada('${p.id}')">Salvar jornada</button>
           </div>
-          <button class="btn btn-primary" onclick="salvarJornada('${p.id}')">Salvar jornada</button>
         </div>
       </td>
     </tr>`;
 }
 
+function copiarSegundaParaDiasUteis(colaboradorId) {
+  const v = (campo, d) => document.getElementById(`jor_${campo}_${d}_${colaboradorId}`);
+  for (const d of [2, 3, 4, 5]) {
+    for (const campo of ['ent', 'sai', 'ai', 'af'])
+      if (v(campo, d) && v(campo, 1)) v(campo, d).value = v(campo, 1).value;
+    if (v('trab', d) && v('trab', 1)) v('trab', d).checked = v('trab', 1).checked;
+  }
+}
+
+// Lê e confere a semana do formulário. Devolve { semana } ou { erro }.
+function lerSemanaDoFormulario(colaboradorId) {
+  const el = (campo, d) => document.getElementById(`jor_${campo}_${d}_${colaboradorId}`);
+  const semana = {};
+  for (const d of ORDEM_DIAS_FORM) {
+    if (!el('trab', d)?.checked) {
+      semana[String(d)] = null;
+      continue;
+    }
+    const entrada = normalizarHora(el('ent', d)?.value || '');
+    const saida = normalizarHora(el('sai', d)?.value || '');
+    const almocoInicio = normalizarHora(el('ai', d)?.value || '');
+    const almocoFim = normalizarHora(el('af', d)?.value || '');
+    if (!entrada || !saida) return { erro: `${DIAS_SEMANA[d]}: informe a entrada e a saída (ou desmarque o dia).` };
+    if (saida <= entrada) return { erro: `${DIAS_SEMANA[d]}: a saída tem de ser depois da entrada.` };
+    if ((almocoInicio && !almocoFim) || (!almocoInicio && almocoFim))
+      return { erro: `${DIAS_SEMANA[d]}: preencha o início e o fim do almoço, ou deixe os dois em branco.` };
+    if (almocoInicio && (almocoFim <= almocoInicio || almocoInicio < entrada || almocoFim > saida))
+      return { erro: `${DIAS_SEMANA[d]}: o almoço tem de ficar dentro do horário de trabalho.` };
+    semana[String(d)] = { entrada, saida, almocoInicio, almocoFim };
+  }
+  if (!Object.values(semana).some(Boolean)) return { erro: 'Marque pelo menos um dia de trabalho.' };
+  return { semana };
+}
+
 function salvarJornada(colaboradorId) {
   const p = state.colaboradores.find((c) => c.id === colaboradorId);
   if (!p) return;
+  const lido = lerSemanaDoFormulario(colaboradorId);
+  if (lido.erro) {
+    showToast(lido.erro);
+    return;
+  }
+  // entrada/saída/almoço "de cima" = o primeiro dia de trabalho da semana (quem ainda lê o horário único continua certo)
+  const primeiro = ORDEM_DIAS_FORM.map((d) => lido.semana[String(d)]).find(Boolean);
   p.jornada = {
-    entrada: normalizarHora(document.getElementById(`jor_entrada_${colaboradorId}`).value) || '08:00',
-    saida: normalizarHora(document.getElementById(`jor_saida_${colaboradorId}`).value) || '17:00',
-    almocoInicio: normalizarHora(document.getElementById(`jor_almoco_ini_${colaboradorId}`).value),
-    almocoFim: normalizarHora(document.getElementById(`jor_almoco_fim_${colaboradorId}`).value),
-    toleranciaMin: parseInt(document.getElementById(`jor_tol_${colaboradorId}`).value, 10) || 0,
+    entrada: primeiro.entrada,
+    saida: primeiro.saida,
+    almocoInicio: primeiro.almocoInicio,
+    almocoFim: primeiro.almocoFim,
+    toleranciaMin: Math.min(
+      60,
+      Math.max(0, parseInt(document.getElementById(`jor_tol_${colaboradorId}`)?.value, 10) || 0)
+    ),
+    semana: lido.semana,
   };
   registrarAuditoria('colaborador.jornada_atualizada', { colaboradorId, jornada: p.jornada });
   _editarJornadaColabId = null;
@@ -1079,6 +1144,7 @@ async function desligarColaborador(colabId) {
     detalhes: 'Colaborador marcado como desligado (inativo) — acesso de login também removido.',
   });
   registrarAuditoria('colaborador.desligado', { colaboradorId: colabId });
+  if (typeof apagarRostoDoPonto === 'function') apagarRostoDoPonto(p.perfilId); // rosto é dado biométrico: não fica guardado
   // BUG CORRIGIDO: desligar um colaborador aqui não desativava o acesso de
   // login dele (perfis.desativado) — a pessoa continuava conseguindo entrar
   // no sistema normalmente mesmo depois de desligada. Agora, se o
@@ -1145,6 +1211,7 @@ function anonimizarColaborador(colabId) {
   p.nome = `Colaborador Anônimo #${codigo}`;
   p.anonimizado = true;
   p.anonimizadoEm = hojeLocalISO();
+  if (typeof apagarRostoDoPonto === 'function') apagarRostoDoPonto(p.perfilId); // apaga o rosto do ponto antes de perder o vínculo
   p.perfilId = null; // remove qualquer vínculo restante com uma conta de login pessoal
   atualizarCarimbo(p);
   registrarAuditoria('colaborador.anonimizado', { colaboradorId: colabId });

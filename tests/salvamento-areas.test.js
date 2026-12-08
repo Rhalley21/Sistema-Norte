@@ -16,8 +16,17 @@ const plano = (x) => JSON.parse(JSON.stringify(x));
 const J = JSON.stringify;
 
 // ---------- a matriz de papéis do SQL ----------
+// O SQL MAIS NOVO que define a função de gravação (o 45 criou; o 49 acrescentou as folgas e feriados do ponto).
+function sqlDaFuncaoDeGravacao() {
+  const arqs = fs
+    .readdirSync(path.join(__dirname, '..', 'sql'))
+    .filter((f) => /^\d+-.*\.sql$/.test(f))
+    .sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+  const comFuncao = arqs.filter((f) => /create or replace function salvar_dados_areas/.test(ler(`sql/${f}`)));
+  return comFuncao[comFuncao.length - 1];
+}
 function matrizDoSql() {
-  const sql = ler('sql/45-seguranca-papeis.sql');
+  const sql = ler(`sql/${sqlDaFuncaoDeGravacao()}`);
   const bloco = /v_permitidas := case v_papel([\s\S]*?)end;/.exec(sql)[1];
   const matriz = {};
   for (const m of bloco.matchAll(/when '(\w+)' then array\[([^\]]*)\]/g))
@@ -187,6 +196,7 @@ function criarCliente(servidor, papel) {
     pesquisasClima: [],
     nr1: {},
     rs: { requisicoes: [], candidatos: [] },
+    pontoEscala: { feriados: [], folgas: [] },
   };
   c.setTimeout = (fn, ms) => (c.__timers.push({ fn, ms }), c.__timers.length);
   c.clearTimeout = () => {};
@@ -218,7 +228,7 @@ test('MATRIZ: as áreas que cada papel grava no NAVEGADOR são exatamente as do 
   assert.deepEqual(
     plano(rodar(c, 'PERSIST_KEYS')).sort(),
     [...MATRIZ.owner].sort(),
-    'o Administrador grava as 12 áreas do documento'
+    'o Administrador grava as 13 áreas do documento'
   );
 });
 
@@ -448,7 +458,7 @@ test('empresa nova (sem documento): o Administrador cria pela função (versão 
   await rodarAsync(dono, 'await salvarEstado();');
   assert.equal(s.rpcs().length, 1);
   assert.equal(s.rpcs()[0].versao, 0, 'versão 0: o documento ainda não existe');
-  assert.equal(s.rpcs()[0].areas.length, 12, 'numa empresa nova todas as áreas padrão são enviadas (não há base)');
+  assert.equal(s.rpcs()[0].areas.length, 13, 'numa empresa nova todas as áreas padrão são enviadas (não há base)');
   assert.ok(s.rpcs()[0].areas.includes('empresa') && s.rpcs()[0].areas.includes('cargos'));
   assert.equal(s.linha.versao, 1);
   assert.equal(rodar(dono, '_versaoCarregada'), 1);

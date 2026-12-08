@@ -22,7 +22,7 @@ let _pontoCarregando = false;
 let _pontoBatendoAgora = false;
 let _pontoJaCarregouUmaVez = false;
 let _pontoRelogioTimer = null;
-let _pontoSeguranca = { exigeQr: false, exigeSelfie: false }; // carregado da Edge Function
+let _pontoSeguranca = { exigeQr: false, exigeSelfie: false, soTablet: false }; // carregado da Edge Function
 let _pontoScanner = null; // instância do leitor de QR (html5-qrcode), quando ativo
 let _pontoQrLido = null; // token do QR já escaneado, aguardando a batida
 let _pontoSelfieBase64 = null; // selfie capturada, aguardando a batida
@@ -86,7 +86,11 @@ async function carregarDadosPonto() {
     }),
   ]);
   if (!respSeg.error && respSeg.data && !respSeg.data.error) {
-    _pontoSeguranca = { exigeQr: !!respSeg.data.exigeQr, exigeSelfie: !!respSeg.data.exigeSelfie };
+    _pontoSeguranca = {
+      exigeQr: !!respSeg.data.exigeQr,
+      exigeSelfie: !!respSeg.data.exigeSelfie,
+      soTablet: !!respSeg.data.soTablet,
+    };
   }
   // Dias abonados (justificativas aprovadas): guarda um conjunto de datas
   // (AAAA-MM-DD) que o cálculo deve ignorar pra atraso/falta.
@@ -191,6 +195,20 @@ function minutosDoDia(iso) {
 // hora extra (se a pessoa trabalhou além, conta a favor dela).
 function analisarDiaVsJornada(registrosDoDia, jornada, diaAbonado) {
   if (!jornada) return null;
+  // Dia em que a pessoa não trabalha (descanso da semana, folga ou feriado; ver js/61-jornada-dia.js): não existe atraso
+  // nem saída antecipada, e o que ela trabalhar conta inteiro como hora extra.
+  if (jornada.trabalha === false) {
+    const entradas = registrosDoDia.filter((r) => r.tipo === 'entrada');
+    const saidas = registrosDoDia.filter((r) => r.tipo === 'saida');
+    return {
+      atrasoMin: 0,
+      extraMin: minutosTrabalhadosEm(registrosDoDia),
+      saidaAntecipadaMin: 0,
+      primeiraEntrada: entradas[0],
+      ultimaSaida: saidas[saidas.length - 1],
+      folga: jornada.motivo,
+    };
+  }
   const tol = jornada.toleranciaMin || 0;
   const entradas = registrosDoDia.filter((r) => r.tipo === 'entrada');
   const saidas = registrosDoDia.filter((r) => r.tipo === 'saida');
@@ -221,10 +239,15 @@ function minhaJornada() {
   const colaborador = state.colaboradores.find((c) => c.perfilId === meuPerfilId);
   return colaborador?.jornada || null;
 }
+// A jornada que vale num dia (sábado, folga e feriado já resolvidos; ver js/61-jornada-dia.js).
+function minhaJornadaDoDia(diaISO) {
+  return jornadaDoDia(minhaJornada(), diaISO, state.pontoEscala, meuPerfilId);
+}
 
 // Botão principal: se a empresa não exige nada, bate direto. Se exige QR
 // e/ou selfie, abre o painel de escanear/tirar foto em vez de bater na hora.
 function acaoBaterPonto() {
+  if (_pontoSeguranca.soTablet) return showToast('Nesta empresa o ponto é batido no tablet da entrada.');
   if (_pontoSeguranca.exigeQr || _pontoSeguranca.exigeSelfie) {
     abrirFluxoSeguro();
   } else {
@@ -446,7 +469,11 @@ function totaisPorDia() {
     d.setDate(d.getDate() - i);
     const chave = dataLocalISO(d);
     const doDia = _meuHistoricoPonto.filter((r) => diaLocalDoRegistro(r.registrado_em) === chave);
-    dias.push({ data: d, chave, minutos: minutosLiquidosDia(doDia, jornada) });
+    dias.push({
+      data: d,
+      chave,
+      minutos: minutosLiquidosDia(doDia, jornadaDoDia(jornada, chave, state.pontoEscala, meuPerfilId)),
+    });
   }
   return dias;
 }
@@ -496,14 +523,14 @@ function pagePonto() {
 
   const proximo = proximoTipoPonto();
   const agora = new Date();
-  const minutosHoje = minutosLiquidosDia(_meusRegistrosPontoHoje, minhaJornada());
+  const minutosHoje = minutosLiquidosDia(_meusRegistrosPontoHoje, minhaJornadaDoDia(hojeLocalISO()));
   const dias = totaisPorDia();
   const minutosSemana = dias.reduce((soma, d) => soma + d.minutos, 0);
   const ultimaBatida = _meusRegistrosPontoHoje[_meusRegistrosPontoHoje.length - 1];
   const maxMinutosGrafico = Math.max(480, ...dias.map((d) => d.minutos)); // piso de 8h pra escala não ficar exagerada em dias curtos
 
-  const jornada = minhaJornada();
   const hojeChave = hojeLocalISO();
+  const jornada = minhaJornadaDoDia(hojeChave); // a de HOJE: sábado com horário próprio, folga e feriado
   const analiseHoje = analisarDiaVsJornada(_meusRegistrosPontoHoje, jornada, _meusDiasAbonados.has(hojeChave));
 
   return `
@@ -522,9 +549,13 @@ function pagePonto() {
         <span class="pill ${proximo === 'entrada' ? 'pill-alavancar' : 'pill-iniciar'}" style="margin-top:14px;">
           ${iconePonto(proximo)} Próximo registro: ${proximo === 'entrada' ? 'entrada' : 'saída'}
         </span>
-        <button class="btn btn-primary ponto-btn-bater" ${_pontoBatendoAgora || _pontoCarregando ? 'disabled' : ''} onclick="acaoBaterPonto()">
+        ${
+          _pontoSeguranca.soTablet
+            ? `<div class="notice info" style="margin-top:14px;">Nesta empresa o ponto é batido no <b>tablet da entrada</b>: toque no seu nome e olhe para a câmera. Aqui você acompanha as suas horas.</div>`
+            : `        <button class="btn btn-primary ponto-btn-bater" ${_pontoBatendoAgora || _pontoCarregando ? 'disabled' : ''} onclick="acaoBaterPonto()">
           ${_pontoBatendoAgora ? 'Registrando…' : _pontoSeguranca.exigeQr ? 'Escanear e bater ponto' : 'Bater ponto'}
-        </button>
+        </button>`
+        }
         ${
           _pontoSeguranca.exigeQr || _pontoSeguranca.exigeSelfie
             ? `<div class="small-muted" style="margin-top:10px;">${iconePonto('escudo')} Batida protegida${_pontoSeguranca.exigeQr ? ' · QR do local' : ''}${_pontoSeguranca.exigeSelfie ? ' · selfie' : ''}</div>`
@@ -561,8 +592,9 @@ function pagePonto() {
       </div>
     </div>
 
+    ${jornada && jornada.trabalha === false ? `<div class="card"><h3>Hoje não é dia de trabalho <small>${escaparHtml(textoFolga(jornada))}</small></h3><p class="small-muted" style="margin:0;">Se você trabalhar hoje, as horas contam como hora extra.</p></div>` : ''}
     ${
-      jornada
+      jornada && jornada.trabalha !== false
         ? `
     <div class="card">
       <h3>Sua jornada hoje <small>previsto: entrada ${jornada.entrada} · saída ${jornada.saida}${jornada.almocoInicio && jornada.almocoFim ? ` · almoço ${jornada.almocoInicio}–${jornada.almocoFim}` : ''} · tolerância ${jornada.toleranciaMin} min</small></h3>

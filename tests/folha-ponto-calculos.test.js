@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { carregarArquivos } = require('./helpers/carregar-arquivos.js');
 
-const ctx = carregarArquivos(['js/42-page-folha-papel.js']);
+const ctx = carregarArquivos(['js/61-jornada-dia.js', 'js/42-page-folha-papel.js']);
 const plano = (x) => JSON.parse(JSON.stringify(x)); // objetos do vm têm outro prototype
 
 const JORNADA = { entrada: '08:00', saida: '17:00', almocoInicio: '12:00', almocoFim: '13:00', toleranciaMin: 10 };

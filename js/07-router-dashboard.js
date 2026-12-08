@@ -1,4 +1,6 @@
 function renderRoute() {
+  // Tablet de ponto na entrada (js/63): o aparelho fica preso na tela do ponto até alguém digitar o PIN.
+  if (typeof modoTabletAtivo === 'function' && modoTabletAtivo()) state.route = 'tablet_ponto';
   // Empresa só com o ponto: qualquer outra tela (por link, atalho ou botão antigo) volta para o painel.
   if (somentePonto && !rotaPermitidaSomentePonto(state.route)) state.route = 'dashboard_role';
   switch (state.route) {
@@ -33,6 +35,14 @@ function renderRoute() {
     case 'conferencia_ponto':
       return pontoHabilitado
         ? pageConferenciaPonto()
+        : '<div class="notice info">O módulo de Ponto não está habilitado para esta empresa.</div>';
+    case 'tablet_ponto':
+      return pontoHabilitado
+        ? pageTabletPonto()
+        : '<div class="notice info">O módulo de Ponto não está habilitado para esta empresa.</div>';
+    case 'folgas_ponto':
+      return pontoHabilitado
+        ? pageFolgasFeriados()
         : '<div class="notice info">O módulo de Ponto não está habilitado para esta empresa.</div>';
     case 'ciclos':
       return pageCiclos();

@@ -166,6 +166,7 @@ function criarCliente(servidor) {
     pesquisasClima: [],
     nr1: {},
     rs: { requisicoes: [], candidatos: [] },
+    pontoEscala: { feriados: [], folgas: [] },
   };
   c.setTimeout = (fn, ms) => (c.__timers.push({ fn, ms }), c.__timers.length);
   c.clearTimeout = () => {};

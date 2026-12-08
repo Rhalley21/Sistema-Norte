@@ -19,6 +19,8 @@ const ROTAS_SOMENTE_PONTO = new Set([
   'ponto',
   'totem_ponto',
   'conferencia_ponto',
+  'folgas_ponto',
+  'tablet_ponto',
   'folha_papel',
   'configuracoes',
   'pagamento',
@@ -49,9 +51,7 @@ async function carregarSomentePonto(empresaId) {
 let _pontoEditarFuncaoId = null;
 
 function jornadaResumo(j) {
-  if (!j) return 'Sem jornada';
-  const almoco = j.almocoInicio && j.almocoFim ? ` · almoço ${j.almocoInicio}–${j.almocoFim}` : '';
-  return `${j.entrada || '08:00'}–${j.saida || '17:00'}${almoco}`;
+  return resumoSemana(j); // ver js/61-jornada-dia.js
 }
 
 function pageColaboradoresPonto() {
@@ -130,6 +130,11 @@ function pageColaboradoresPonto() {
         <div class="field"><label for="pp_almoco_fim">Almoço, fim</label><input id="pp_almoco_fim" type="text" inputmode="numeric" placeholder="Sem almoço" /></div>
         <div class="field"><label for="pp_tolerancia">Tolerância (min)</label><input id="pp_tolerancia" type="number" min="0" max="60" placeholder="0" /></div>
       </div>
+      <p class="small-muted" style="margin:4px 0 8px;">O horário acima vale de segunda a sexta. Domingo é descanso; o sábado, só se tiver horário. Dá para ajustar dia a dia depois, em Jornada de trabalho.</p>
+      <div class="grid2 jornada-ponto">
+        <div class="field"><label for="pp_sab_entrada">Sábado, entrada</label><input id="pp_sab_entrada" type="text" inputmode="numeric" placeholder="Não trabalha" /></div>
+        <div class="field"><label for="pp_sab_saida">Sábado, saída</label><input id="pp_sab_saida" type="text" inputmode="numeric" placeholder="Não trabalha" /></div>
+      </div>
       <button class="btn btn-primary" onclick="addColaboradorPonto()">Cadastrar</button>
     </div>
     <div class="card">
@@ -202,6 +207,12 @@ function addColaboradorPonto() {
     showToast('Preencha o início e o fim do almoço, com o fim depois do início (ou deixe os dois em branco).');
     return;
   }
+  const sabEntrada = normalizarHora(valor('pp_sab_entrada'));
+  const sabSaida = normalizarHora(valor('pp_sab_saida'));
+  if ((sabEntrada && !sabSaida) || (!sabEntrada && sabSaida) || (sabEntrada && sabSaida <= sabEntrada)) {
+    showToast('Sábado: preencha a entrada e a saída, com a saída depois da entrada (ou deixe os dois em branco).');
+    return;
+  }
   const funcao = valor('pp_funcao').slice(0, 80);
   state.colaboradores.push({
     id: uid(),
@@ -219,6 +230,10 @@ function addColaboradorPonto() {
       almocoInicio,
       almocoFim,
       toleranciaMin: Math.min(60, Math.max(0, parseInt(valor('pp_tolerancia'), 10) || 0)),
+      semana: semanaPadrao(
+        { entrada, saida, almocoInicio, almocoFim },
+        sabEntrada ? { entrada: sabEntrada, saida: sabSaida } : null
+      ),
     },
     movimentacoes: [
       {

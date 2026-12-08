@@ -350,9 +350,10 @@ async function exportarPontoSemanalPDF(dataInicioISO) {
         const doDia = porDia[ch];
         const diaAbonado = abonosPorPerfil[perfilId]?.has(ch) || false;
         if (!doDia || !doDia.length) return diaAbonado ? 'abon.' : '·'; // sem batida: abonado ou realmente ausente
-        const minutosDia = minutosLiquidosDia(doDia, jornada);
+        const jornadaDia = jornadaDoDia(jornada, ch, state.pontoEscala, perfilId); // sábado, folga e feriado
+        const minutosDia = minutosLiquidosDia(doDia, jornadaDia);
         totalMin += minutosDia;
-        const analise = analisarDiaVsJornada(doDia, jornada, diaAbonado);
+        const analise = analisarDiaVsJornada(doDia, jornadaDia, diaAbonado);
         if (analise) {
           totalAtraso += analise.atrasoMin;
           totalExtra += analise.extraMin;

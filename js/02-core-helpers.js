@@ -45,6 +45,7 @@ const state = {
   cargos: [], // {id,nome,familia,natureza,cbo,indicadoresN:[],indicadoresO:[],desenho:{versao,atividades,aprovado}}
   colaboradores: [], // {id,nome,cargoId,setorId,gestorNome,admissao}
   bancoAcoes: [],
+  pontoEscala: { feriados: [], folgas: [] }, // folgas e feriados do ponto (js/62); {id,data,nome} e {id,perfilId,data,motivo}
   feedbackContinuo: [], // check-ins 1:1 fora do ciclo formal — RN003 não é afetada (não pontua)
   pesquisasClima: [], // pesquisas de clima/eNPS, módulo separado da avaliação de desempenho
   nr1: {

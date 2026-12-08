@@ -29,6 +29,20 @@ const STEPS_BASE = [
     papeis: ['owner', 'rh'],
     apenasSePontoHabilitado: true,
   }, // RH/Admin conferem as batidas com as fotos
+  {
+    id: 'folgas_ponto',
+    label: 'Folgas e feriados',
+    group: 'Pessoas',
+    papeis: ['owner', 'rh'],
+    apenasSePontoHabilitado: true,
+  }, // feriados da empresa e folga por pessoa: nesses dias não conta atraso (js/62)
+  {
+    id: 'tablet_ponto',
+    label: 'Tablet de ponto',
+    group: 'Pessoas',
+    papeis: ['owner', 'rh'],
+    apenasSePontoHabilitado: true,
+  }, // tablet na entrada: toca no nome e o rosto é conferido (js/63)
   { id: 'rs', label: 'R&S — Recrutamento', group: 'Pessoas', papeis: ['owner', 'rh'] }, // cadastro de pessoas: guarda os dados e leva a pessoa para um processo seletivo
   { id: 'rs_processo', label: 'R&S — Processo seletivo', group: 'Pessoas', papeis: ['owner', 'rh', 'lider'] }, // as vagas, as etapas e o funil de cada vaga
   { id: 'rs_agenda', label: 'R&S — Agenda', group: 'Pessoas', papeis: ['owner', 'rh'] }, // as entrevistas marcadas, o que já passou e quem está sem data
@@ -104,6 +118,10 @@ function stepUnlocked(id) {
       return true;
     case 'conferencia_ponto':
       return true;
+    case 'folgas_ponto':
+      return true;
+    case 'tablet_ponto':
+      return true;
     case 'folha_papel':
       return true;
     case 'rs_talentos':
@@ -145,7 +163,12 @@ let _ultimoCicloAtivoRenderizado = undefined;
 // menu deixava a câmera LIGADA em segundo plano (luz de "câmera em uso" acesa) até
 // recarregar a página. Agora tudo é liberado sempre que a tela muda ou a pessoa sai.
 function liberarRecursosDeTela() {
-  [pararLeitorQr, pararCameraSelfie, pararCameraAtestado].forEach((parar) => {
+  [
+    pararLeitorQr,
+    pararCameraSelfie,
+    pararCameraAtestado,
+    typeof pararCameraTablet === 'function' ? pararCameraTablet : () => {},
+  ].forEach((parar) => {
     try {
       parar();
     } catch (e) {
@@ -170,7 +193,11 @@ function render() {
           Voltar
         </button>`
       : '';
-    app.innerHTML = `
+    // Modo tablet (js/63): sem menu e sem voltar, só a tela do ponto.
+    const tablet = typeof modoTabletAtivo === 'function' && modoTabletAtivo();
+    app.innerHTML = tablet
+      ? `<main class="tablet-main">${renderRoute()}</main>`
+      : `
       ${renderSidebar()}
       <main>${botaoVoltar}${renderRoute()}</main>
     `;

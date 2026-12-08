@@ -5,6 +5,26 @@ de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
 
+## v0.138.0 — Tablet de ponto com conferência de rosto
+
+- **Tablet na entrada** (Pessoas → Tablet de ponto, do Administrador e do RH): ativado no próprio tablet com um PIN. O menu some e a tela mostra só os nomes, com busca. A pessoa toca no nome e olha para a câmera; entrada ou saída é automático. Sair do modo tablet e cadastrar rostos pedem o PIN.
+- **Conferência 1:1 no servidor**: o tablet calcula o código do rosto (biblioteca face-api, MIT, em `vendor/face-api`, carregada só nesta tela) e a função `ponto` compara com o rosto cadastrado da pessoa (limite 0,5). O rosto guardado nunca sai do servidor.
+- **Rosto não bateu**: a pessoa tenta de novo; na 3ª tentativa a batida entra com a foto e fica **pendente** para o RH. Pessoa sem rosto cadastrado também entra pendente.
+- **Cadastro do rosto**: só Administrador ou RH, no tablet, com a pessoa presente. Ela lê e aceita o **termo** (LGPD) na tela; recusa fica registrada. São 3 fotos (de frente, para a esquerda, para a direita). O servidor recusa fotos de pessoas diferentes e um rosto já cadastrado para outra pessoa. Guarda o código do rosto, uma foto de referência, a data e a versão do termo.
+- **Conferência de Ponto**: novo quadro "Batidas do tablet para conferir", com a foto da batida ao lado da foto do cadastro. Aprovar mantém a batida; recusar tira a batida do cálculo de horas (fica guardada à parte). Respeita competência fechada.
+- **Só no tablet** (Configurações): ligado, o celular não bate mais o ponto (o servidor recusa) e a tela Ponto mostra só as horas.
+- **LGPD**: desligar ou anonimizar uma pessoa apaga o rosto dela. Os rostos ficam no banco de ponto em tabelas que só a função do servidor lê.
+- Bancos: `sql/50-ponto-tablet.sql` (banco principal) e `sql-ponto-db/07-rosto-tablet.sql` (banco de ponto). Testes: tests/tablet-ponto.test.js, com códigos de rosto reais de fotos de domínio público.
+
+## v0.137.0 — Ponto: sábado com horário, folgas e feriados
+
+- **Jornada por dia da semana** (Colaboradores → Jornada): cada dia com "trabalha", entrada, saída e almoço, e o botão "Copiar segunda para terça a sexta". O sábado pode ter horário próprio (ex.: 08:00–12:00); dia desmarcado é descanso. A jornada agora é conferida antes de salvar (saída depois da entrada, almoço inteiro e dentro do horário, pelo menos um dia). Quem já estava cadastrado continua exatamente como antes até alguém salvar a jornada de novo.
+- **Cadastro do modo Somente ponto** ganha "Sábado, entrada" e "Sábado, saída" (em branco = não trabalha). Segunda a sexta no horário informado, domingo de descanso.
+- **Folgas e feriados** (nova tela em Pessoas, do Administrador e do RH, só com o ponto ligado): feriados da empresa (com o botão que acrescenta os 10 feriados nacionais do ano, incluindo 20 de novembro e a Sexta-feira Santa calculada) e folga avulsa por pessoa. Carnaval e Corpus Christi ficam de fora (ponto facultativo).
+- **Uma regra só para "a jornada do dia"** (js/61-jornada-dia.js, copiada no servidor): feriado, depois folga da pessoa, depois o dia da semana. Em dia que a pessoa não trabalha não existe atraso nem saída antecipada, e o que ela trabalhar conta como hora extra. Vale no bater ponto ("Hoje não é dia de trabalho"), no painel de 30 dias, nos relatórios, na folha em papel (domingo e feriado não aparecem como "dia sem marcação"; sábado com horário aparece) e no banco de horas do servidor.
+- **Segurança**: as folgas e os feriados ficam numa área nova do documento (`pontoEscala`) que só o Administrador e o RH gravam (sql/49). Líder e colaborador não conseguem se dar folga: o banco recusa e registra. Se o SQL 49 ainda não tiver rodado, a tela avisa que as folgas não foram salvas.
+- Testes: tests/jornada-dia.test.js (regra, servidor igual ao navegador, banco de horas, folha, formulário, tela) e tests/ponto-folgas-banco.test.js (Postgres de verdade).
+
 ## v0.136.0 — Empresa "Somente ponto"
 
 - **Chave por empresa, só o Super Admin muda** (`empresas.somente_ponto`, sql/48): botão **Somente ponto** / **Liberar sistema completo** na lista de empresas do Super Admin, com o selo "Somente ponto". Ligar também liga o ponto. A empresa não consegue mudar a chave (o gatilho de proteção de empresas recusa) e o banco recusa "somente ponto" sem o ponto ligado.

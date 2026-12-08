@@ -133,20 +133,62 @@ function localParaUtc(dia: string, hora: number, min = 0): Date {
   const [a, m, d] = dia.split('-').map(Number);
   return new Date(Date.UTC(a, m - 1, d, hora, min) - FUSO_MIN * 60000);
 }
-// Saldo do banco de horas (minutos, + ou −): por dia, atraso na 1ª entrada e hora extra
-// na última saída, ambos depois da tolerância; dia abonado não entra. Tudo no
-// horário do Brasil (ver o bloco de fuso acima).
+// ---- Jornada do dia (cópia FIEL de js/61-jornada-dia.js; um teste confere que as duas dão o mesmo resultado) ----
+type JornadaDia = { trabalha: boolean; motivo: string; entrada?: string; saida?: string; almocoInicio?: string; almocoFim?: string; toleranciaMin: number; nomeFeriado?: string; motivoFolga?: string };
+type EscalaPonto = { feriados?: { data: string; nome?: string }[]; folgas?: { data: string; perfilId?: string; motivo?: string }[] } | null | undefined;
+function diaDaSemanaISO(diaISO: string): number {
+  const [a, m, d] = String(diaISO).slice(0, 10).split('-').map(Number);
+  return new Date(Date.UTC(a, m - 1, d)).getUTCDay();
+}
+// deno-lint-ignore no-explicit-any
+function jornadaDoDia(jornada: any, diaISO: string, escala: EscalaPonto, perfilId: string | null): JornadaDia | null {
+  if (!jornada) return null;
+  const dia = String(diaISO).slice(0, 10);
+  const tol = Number(jornada.toleranciaMin) || 0;
+  const folgaDo = (motivo: string, extra: Record<string, string> = {}): JornadaDia => ({ trabalha: false, motivo, toleranciaMin: tol, ...extra });
+  const feriado = ((escala && escala.feriados) || []).find((f) => f && f.data === dia);
+  if (feriado) return folgaDo('feriado', { nomeFeriado: feriado.nome || 'Feriado' });
+  const folga = ((escala && escala.folgas) || []).find((f) => f && f.data === dia && perfilId && f.perfilId === perfilId);
+  if (folga) return folgaDo('folga', { motivoFolga: folga.motivo || '' });
+  if (jornada.semana && typeof jornada.semana === 'object') {
+    const doDia = jornada.semana[String(diaDaSemanaISO(dia))];
+    if (!doDia || !doDia.entrada || !doDia.saida) return folgaDo('descanso');
+    return { trabalha: true, motivo: 'normal', entrada: doDia.entrada, saida: doDia.saida, almocoInicio: doDia.almocoInicio || '', almocoFim: doDia.almocoFim || '', toleranciaMin: tol };
+  }
+  return { trabalha: true, motivo: 'normal', entrada: jornada.entrada, saida: jornada.saida, almocoInicio: jornada.almocoInicio || '', almocoFim: jornada.almocoFim || '', toleranciaMin: tol };
+}
+// Minutos entre cada entrada e a saída seguinte (o tempo bruto trabalhado no dia).
+function minutosTrabalhadosNoDia(regs: { tipo: string; registrado_em: string }[]): number {
+  let total = 0;
+  let aberta: number | null = null;
+  for (const r of regs) {
+    if (r.tipo === 'entrada') aberta = Date.parse(r.registrado_em);
+    else if (r.tipo === 'saida' && aberta !== null) {
+      total += Math.max(0, (Date.parse(r.registrado_em) - aberta) / 60000);
+      aberta = null;
+    }
+  }
+  return Math.round(total);
+}
+// ---- fim: jornada do dia ----
+
+// Saldo do banco de horas (minutos, + ou −): por dia, atraso na 1ª entrada e hora extra na última saída, ambos depois
+// da tolerância, contra o horário DAQUELE dia (sábado com horário próprio). Em dia que a pessoa não trabalha (descanso,
+// folga ou feriado) não existe atraso e tudo o que ela trabalhou conta como hora extra. Dia abonado não entra.
+// Tudo no horário do Brasil (ver o bloco de fuso acima).
 function calcularSaldoBancoHoras(
   registros: { tipo: string; registrado_em: string }[],
-  jornada: { entrada?: string; saida?: string; toleranciaMin?: number },
-  diasAbonados: Set<string>
+  // deno-lint-ignore no-explicit-any
+  jornada: any,
+  diasAbonados: Set<string>,
+  escala: EscalaPonto = null,
+  perfilId: string | null = null
 ): number {
   const porDia: Record<string, { tipo: string; registrado_em: string }[]> = {};
   registros.forEach((r) => {
     const dia = diaLocal(r.registrado_em);
     (porDia[dia] = porDia[dia] || []).push(r);
   });
-  const tol = jornada.toleranciaMin || 0;
   const horarioParaMinutos = (h: string) => {
     const [a, b] = h.split(':').map(Number);
     return a * 60 + b;
@@ -154,17 +196,24 @@ function calcularSaldoBancoHoras(
   let saldoMin = 0;
   Object.entries(porDia).forEach(([dia, regs]) => {
     if (diasAbonados.has(dia)) return; // dia abonado não entra no saldo
+    const jd = jornadaDoDia(jornada, dia, escala, perfilId);
+    if (!jd) return;
+    if (!jd.trabalha) {
+      saldoMin += minutosTrabalhadosNoDia(regs);
+      return;
+    }
+    const tol = jd.toleranciaMin || 0;
     const entradas = regs.filter((r) => r.tipo === 'entrada');
     const saidas = regs.filter((r) => r.tipo === 'saida');
     const primeira = entradas[0];
     const ultima = saidas[saidas.length - 1];
     let atraso = 0;
-    if (primeira && jornada.entrada) {
-      atraso = Math.max(0, minutosDoDiaLocal(primeira.registrado_em) - horarioParaMinutos(jornada.entrada) - tol);
+    if (primeira && jd.entrada) {
+      atraso = Math.max(0, minutosDoDiaLocal(primeira.registrado_em) - horarioParaMinutos(jd.entrada) - tol);
     }
     let extra = 0;
-    if (ultima && jornada.saida) {
-      extra = Math.max(0, minutosDoDiaLocal(ultima.registrado_em) - horarioParaMinutos(jornada.saida) - tol);
+    if (ultima && jd.saida) {
+      extra = Math.max(0, minutosDoDiaLocal(ultima.registrado_em) - horarioParaMinutos(jd.saida) - tol);
     }
     saldoMin += extra - atraso;
   });
@@ -175,6 +224,43 @@ function escaparHtml(t: unknown): string {
   return String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 // ---- fim: fuso horário -----------------------------------------------------
+
+// ---- Rosto (conferência 1:1 no tablet) --------------------------------------------
+// O tablet calcula o "código" do rosto (128 números, face-api) e manda para cá; a comparação com o rosto guardado é
+// feita AQUI, no servidor, e o rosto guardado nunca sai daqui. Distância menor = mais parecido.
+const ROSTO_LIMIAR = 0.5; // até aqui é a mesma pessoa (o padrão da biblioteca é 0,6; usamos um valor mais rígido)
+const ROSTO_LIMIAR_CADASTRO_IGUAL = 0.45; // abaixo disso, o rosto "novo" é o de outra pessoa já cadastrada
+const ROSTO_CONSISTENCIA_CADASTRO = 0.55; // as fotos do cadastro têm de ser da mesma pessoa entre si
+const ROSTO_TERMO_VERSAO = '2026-12-v1';
+function descritorValido(d: unknown): d is number[] {
+  return Array.isArray(d) && d.length === 128 && d.every((x) => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) < 2);
+}
+function distanciaRosto(a: number[], b: number[]): number {
+  let soma = 0;
+  for (let i = 0; i < a.length; i++) soma += (a[i] - b[i]) ** 2;
+  return Math.sqrt(soma);
+}
+function menorDistancia(vivo: number[], guardados: number[][]): number {
+  return guardados.reduce((m, g) => Math.min(m, distanciaRosto(vivo, g)), Infinity);
+}
+// O que fazer com a batida do tablet. "forcar" = o tablet já tentou 3 vezes: registra e manda o RH conferir.
+function decidirRosto(temCadastro: boolean, distancia: number | null, forcar: boolean) {
+  if (!temCadastro) return { registrar: true, status: 'sem_cadastro', conferir: true };
+  if (distancia !== null && distancia <= ROSTO_LIMIAR) return { registrar: true, status: 'conferido', conferir: false };
+  if (forcar) return { registrar: true, status: 'nao_conferido', conferir: true };
+  return { registrar: false, status: 'nao_conferido', conferir: false };
+}
+// Cadastro: 3 a 5 amostras válidas e da mesma pessoa entre si.
+function conferirAmostrasCadastro(amostras: unknown): string | null {
+  if (!Array.isArray(amostras) || amostras.length < 3 || amostras.length > 5) return 'Envie de 3 a 5 fotos do rosto.';
+  if (!amostras.every(descritorValido)) return 'Uma das fotos não tem um rosto válido. Tire de novo.';
+  for (let i = 0; i < amostras.length; i++)
+    for (let j = i + 1; j < amostras.length; j++)
+      if (distanciaRosto(amostras[i] as number[], amostras[j] as number[]) > ROSTO_CONSISTENCIA_CADASTRO)
+        return 'As fotos parecem de pessoas diferentes. Faça o cadastro de novo, só com a pessoa na frente da câmera.';
+  return null;
+}
+// ---- fim: rosto ------------------------------------------------------------------
 
 // ---- Escalonamento de justificativas ---------------------------------------------
 // Justificativa parada esperando decisão há N dias sobe pra quem pode decidir (o
@@ -326,12 +412,22 @@ serve(async (req: Request) => {
     // tabela empresa_ponto_seguranca, que o navegador não pode enxergar.
     const principalAdmin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 
-    async function segurancaDaEmpresa() {
-      const { data } = await principalAdmin
+    // so_tablet vem do sql/50; se ainda não rodou, a leitura volta ao formato antigo (e so_tablet fica desligado).
+    let _temSoTablet = true;
+    async function segurancaDaEmpresa(): Promise<{ qr_secret: string; exige_qr: boolean; exige_selfie: boolean; so_tablet?: boolean } | null> {
+      let { data, error } = await principalAdmin
         .from('empresa_ponto_seguranca')
-        .select('qr_secret, exige_qr, exige_selfie')
+        .select('qr_secret, exige_qr, exige_selfie, so_tablet')
         .eq('empresa_id', perfil.empresa_id)
         .maybeSingle();
+      if (error) {
+        _temSoTablet = false;
+        ({ data } = await principalAdmin
+          .from('empresa_ponto_seguranca')
+          .select('qr_secret, exige_qr, exige_selfie')
+          .eq('empresa_id', perfil.empresa_id)
+          .maybeSingle());
+      }
       if (data) return data;
       // Primeira vez: cria a linha (com segredo aleatório) e devolve.
       const { data: nova } = await principalAdmin
@@ -348,19 +444,21 @@ serve(async (req: Request) => {
     // ---- Configuração de segurança (ler / salvar) ----
     if (action === 'seguranca_ler') {
       const seg = await segurancaDaEmpresa();
-      return jsonResponse({ exigeQr: !!seg?.exige_qr, exigeSelfie: !!seg?.exige_selfie });
+      return jsonResponse({ exigeQr: !!seg?.exige_qr, exigeSelfie: !!seg?.exige_selfie, soTablet: !!seg?.so_tablet });
     }
     if (action === 'seguranca_salvar') {
       if (perfil.papel !== 'owner' && perfil.papel !== 'rh') {
         return jsonResponse({ error: 'Só RH ou Administrador podem mudar a segurança do ponto.' }, 403);
       }
       await segurancaDaEmpresa(); // garante que a linha existe
-      const { error } = await principalAdmin
-        .from('empresa_ponto_seguranca')
-        .update({ exige_qr: !!body.exigeQr, exige_selfie: !!body.exigeSelfie, atualizado_em: new Date().toISOString() })
-        .eq('empresa_id', perfil.empresa_id);
+      if (body.soTablet && !_temSoTablet) {
+        return jsonResponse({ error: 'Para usar o ponto só no tablet, rode antes o SQL 50 no banco principal.', codigo: 'falta_sql_50' }, 409);
+      }
+      const mudanca: Record<string, unknown> = { exige_qr: !!body.exigeQr, exige_selfie: !!body.exigeSelfie, atualizado_em: new Date().toISOString() };
+      if (_temSoTablet) mudanca.so_tablet = !!body.soTablet;
+      const { error } = await principalAdmin.from('empresa_ponto_seguranca').update(mudanca).eq('empresa_id', perfil.empresa_id);
       if (error) return jsonResponse({ error: error.message }, 500);
-      return jsonResponse({ exigeQr: !!body.exigeQr, exigeSelfie: !!body.exigeSelfie });
+      return jsonResponse({ exigeQr: !!body.exigeQr, exigeSelfie: !!body.exigeSelfie, soTablet: _temSoTablet && !!body.soTablet });
     }
 
     // ---- Totem: código QR do momento (só o Administrador/owner pode exibir) ----
@@ -369,12 +467,18 @@ serve(async (req: Request) => {
         return jsonResponse({ error: 'Apenas o Administrador da empresa pode exibir o totem.' }, 403);
       }
       const seg = await segurancaDaEmpresa();
+      if (!seg) return jsonResponse({ error: 'Não foi possível ler a segurança do ponto.' }, 500);
       const token = await gerarTokenQr(perfil.empresa_id, seg.qr_secret);
       return jsonResponse({ token, periodoS: PONTO_QR_PERIODO_S });
     }
 
     if (action === 'bater') {
       const seg = await segurancaDaEmpresa();
+
+      // Empresa que bate o ponto só no tablet: o celular não registra (o tablet usa a ação "tablet_bater").
+      if (seg?.so_tablet) {
+        return jsonResponse({ error: 'Nesta empresa o ponto é batido no tablet da entrada, com a conferência do rosto.', codigo: 'so_tablet' }, 403);
+      }
 
       // Se a empresa exige QR, o token precisa ser válido e do momento.
       if (seg?.exige_qr) {
@@ -438,6 +542,219 @@ serve(async (req: Request) => {
       if (error) return jsonResponse({ error: error.message }, 500);
       return jsonResponse({ registro: data });
     }
+
+    // ======================= TABLET DE PONTO (v0.138.0) =======================
+    // O tablet fica logado com a conta do Administrador ou do RH. A pessoa toca no próprio nome e olha para a câmera;
+    // o servidor compara o rosto com o cadastrado. Ninguém de fora do Administrador/RH registra batida de outra pessoa.
+    const ehGestorPonto = perfil.papel === 'owner' || perfil.papel === 'rh';
+    async function pessoaDaEmpresa(perfilId: unknown) {
+      if (typeof perfilId !== 'string' || !/^[0-9a-f-]{36}$/i.test(perfilId)) return null;
+      const { data } = await principalAdmin.from('perfis').select('id, nome, empresa_id, desativado').eq('id', perfilId).maybeSingle();
+      if (!data || data.empresa_id !== perfil.empresa_id || data.desativado) return null;
+      return data;
+    }
+
+    if (action === 'tablet_bater') {
+      if (!ehGestorPonto) return jsonResponse({ error: 'O tablet de ponto precisa estar aberto com a conta do Administrador ou do RH.' }, 403);
+      const pessoa = await pessoaDaEmpresa(body.perfilId);
+      if (!pessoa) return jsonResponse({ error: 'Pessoa não encontrada nesta empresa (ou desligada).' }, 404);
+      const vivo = body.descritor;
+      if (!descritorValido(vivo)) return jsonResponse({ error: 'Não encontrei um rosto na foto. Olhe para a câmera e tente de novo.', codigo: 'sem_rosto' }, 400);
+      const foto = lerImagemBase64(body.fotoBase64 || '');
+      if (!foto) return jsonResponse({ error: 'A foto da batida não chegou. Tente de novo.', codigo: 'foto_faltando' }, 400);
+
+      const { data: cadastro, error: erroCad } = await ponto
+        .from('rostos_ponto')
+        .select('descritores')
+        .eq('empresa_id', perfil.empresa_id)
+        .eq('perfil_id', pessoa.id)
+        .maybeSingle();
+      if (erroCad) return jsonResponse({ error: 'O banco de ponto ainda não tem a tabela de rostos: rode o 07-rosto-tablet.sql do banco de ponto.', codigo: 'falta_sql_ponto_07' }, 500);
+      const guardados = ((cadastro?.descritores as unknown[]) || []).filter(descritorValido) as number[][];
+      const distancia = guardados.length ? menorDistancia(vivo, guardados) : null;
+      const decisao = decidirRosto(guardados.length > 0, distancia, !!body.forcar);
+      if (!decisao.registrar) {
+        return jsonResponse({ registrado: false, motivo: 'rosto_diferente' });
+      }
+
+      const { data: ultima } = await ponto
+        .from('registros_ponto')
+        .select('tipo')
+        .eq('perfil_id', pessoa.id)
+        .order('registrado_em', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const tipo = !ultima || ultima.tipo === 'saida' ? 'entrada' : 'saida';
+      const nome = `${perfil.empresa_id}/${pessoa.id}/${Date.now()}-tablet.${foto.ext}`;
+      const up = await ponto.storage.from('selfies-ponto').upload(nome, foto.bytes, { contentType: foto.mediaType, upsert: false });
+      if (up.error) return jsonResponse({ error: 'Não foi possível guardar a foto. Tente de novo.', codigo: 'foto_falhou' }, 500);
+      const { data, error } = await ponto
+        .from('registros_ponto')
+        .insert({
+          empresa_id: perfil.empresa_id,
+          perfil_id: pessoa.id,
+          tipo,
+          origem: 'tablet',
+          validado_qr: false,
+          selfie_path: nome,
+          rosto_status: decisao.status,
+          rosto_distancia: distancia === null ? null : Math.round(distancia * 1000) / 1000,
+          conferencia_rosto: decisao.conferir ? 'pendente' : null,
+          registrado_por: perfil.id,
+        })
+        .select('id, tipo, registrado_em')
+        .single();
+      if (error) return jsonResponse({ error: 'Não foi possível registrar: confira se o 07-rosto-tablet.sql do banco de ponto foi rodado.', detalhe: error.message }, 500);
+      return jsonResponse({ registrado: true, registro: data, nome: pessoa.nome, rostoStatus: decisao.status, conferir: decisao.conferir });
+    }
+
+    if (action === 'rosto_cadastrar') {
+      if (!ehGestorPonto) return jsonResponse({ error: 'Só o Administrador ou o RH cadastram rostos.' }, 403);
+      if (body.consentimento !== true) return jsonResponse({ error: 'A pessoa precisa aceitar o termo antes do cadastro do rosto.', codigo: 'sem_consentimento' }, 400);
+      const pessoa = await pessoaDaEmpresa(body.perfilId);
+      if (!pessoa) return jsonResponse({ error: 'Pessoa não encontrada nesta empresa (ou desligada).' }, 404);
+      const problema = conferirAmostrasCadastro(body.amostras);
+      if (problema) return jsonResponse({ error: problema, codigo: 'amostras_invalidas' }, 400);
+      const amostras = body.amostras as number[][];
+      const foto = lerImagemBase64(body.fotoBase64 || '');
+      if (!foto) return jsonResponse({ error: 'A foto de referência não chegou. Tente de novo.', codigo: 'foto_faltando' }, 400);
+
+      // O mesmo rosto não pode ficar cadastrado para duas pessoas (evita alguém cadastrar o próprio rosto no nome do colega).
+      const { data: outros, error: erroOutros } = await ponto
+        .from('rostos_ponto')
+        .select('perfil_id, descritores')
+        .eq('empresa_id', perfil.empresa_id)
+        .neq('perfil_id', pessoa.id);
+      if (erroOutros) return jsonResponse({ error: 'O banco de ponto ainda não tem a tabela de rostos: rode o 07-rosto-tablet.sql do banco de ponto.', codigo: 'falta_sql_ponto_07' }, 500);
+      for (const o of outros || []) {
+        const g = ((o.descritores as unknown[]) || []).filter(descritorValido) as number[][];
+        if (g.length && amostras.some((a) => menorDistancia(a, g) < ROSTO_LIMIAR_CADASTRO_IGUAL)) {
+          const { data: dono } = await principalAdmin.from('perfis').select('nome').eq('id', o.perfil_id).maybeSingle();
+          return jsonResponse({ error: `Este rosto já está cadastrado para ${dono?.nome || 'outra pessoa'}. Confira se é a pessoa certa na frente da câmera.`, codigo: 'rosto_de_outra_pessoa' }, 409);
+        }
+      }
+      const fotoPath = `rostos/${perfil.empresa_id}/${pessoa.id}.${foto.ext}`;
+      const up = await ponto.storage.from('selfies-ponto').upload(fotoPath, foto.bytes, { contentType: foto.mediaType, upsert: true });
+      if (up.error) return jsonResponse({ error: 'Não foi possível guardar a foto de referência. Tente de novo.' }, 500);
+      const agora = new Date().toISOString();
+      const { error } = await ponto.from('rostos_ponto').upsert({
+        empresa_id: perfil.empresa_id,
+        perfil_id: pessoa.id,
+        descritores: amostras.map((a) => a.map((x) => Math.round(x * 1e6) / 1e6)),
+        foto_path: fotoPath,
+        consentimento_em: agora,
+        consentimento_versao: ROSTO_TERMO_VERSAO,
+        cadastrado_por: perfil.id,
+        atualizado_em: agora,
+      });
+      if (error) return jsonResponse({ error: error.message }, 500);
+      return jsonResponse({ ok: true, nome: pessoa.nome });
+    }
+
+    if (action === 'rosto_lista') {
+      if (!ehGestorPonto) return jsonResponse({ error: 'Sem permissão.' }, 403);
+      const { data, error } = await ponto.from('rostos_ponto').select('perfil_id, atualizado_em').eq('empresa_id', perfil.empresa_id);
+      if (error) return jsonResponse({ rostos: [], faltaSql: true });
+      return jsonResponse({ rostos: (data || []).map((r) => ({ perfilId: r.perfil_id, atualizadoEm: r.atualizado_em })) });
+    }
+
+    if (action === 'rosto_apagar') {
+      if (!ehGestorPonto) return jsonResponse({ error: 'Só o Administrador ou o RH apagam rostos.' }, 403);
+      if (typeof body.perfilId !== 'string') return jsonResponse({ error: 'perfilId é obrigatório.' }, 400);
+      // vale também para pessoa já desligada (o rosto é apagado no desligamento)
+      const { data: alvo } = await principalAdmin.from('perfis').select('empresa_id').eq('id', body.perfilId).maybeSingle();
+      if (alvo && alvo.empresa_id !== perfil.empresa_id) return jsonResponse({ error: 'Pessoa de outra empresa.' }, 403);
+      const { data: linha } = await ponto
+        .from('rostos_ponto')
+        .select('foto_path')
+        .eq('empresa_id', perfil.empresa_id)
+        .eq('perfil_id', body.perfilId)
+        .maybeSingle();
+      if (linha?.foto_path) await ponto.storage.from('selfies-ponto').remove([linha.foto_path]);
+      await ponto.from('rostos_ponto').delete().eq('empresa_id', perfil.empresa_id).eq('perfil_id', body.perfilId);
+      return jsonResponse({ ok: true });
+    }
+
+    if (action === 'rosto_pendentes') {
+      if (!ehGestorPonto) return jsonResponse({ error: 'Só o RH ou o Administrador conferem as batidas do tablet.' }, 403);
+      const { data: regs, error } = await ponto
+        .from('registros_ponto')
+        .select('id, perfil_id, tipo, registrado_em, selfie_path, rosto_status, rosto_distancia')
+        .eq('empresa_id', perfil.empresa_id)
+        .eq('conferencia_rosto', 'pendente')
+        .order('registrado_em', { ascending: true })
+        .limit(100);
+      if (error) return jsonResponse({ pendentes: [], faltaSql: true });
+      const ids = [...new Set((regs || []).map((r) => r.perfil_id))];
+      const { data: perfis } = ids.length ? await principalAdmin.from('perfis').select('id, nome').in('id', ids) : { data: [] };
+      const nomePorId = Object.fromEntries((perfis || []).map((p: { id: string; nome: string }) => [p.id, p.nome]));
+      const { data: refs } = ids.length
+        ? await ponto.from('rostos_ponto').select('perfil_id, foto_path').eq('empresa_id', perfil.empresa_id).in('perfil_id', ids)
+        : { data: [] };
+      const refPorId = Object.fromEntries((refs || []).map((r: { perfil_id: string; foto_path: string }) => [r.perfil_id, r.foto_path]));
+      const assinar = async (caminho: string | null | undefined) =>
+        caminho ? (await ponto.storage.from('selfies-ponto').createSignedUrl(caminho, 3600)).data?.signedUrl || null : null;
+      const pendentes = await Promise.all(
+        (regs || []).map(async (r) => ({
+          id: r.id,
+          perfilId: r.perfil_id,
+          nome: nomePorId[r.perfil_id] || 'Conta removida',
+          tipo: r.tipo,
+          registradoEm: r.registrado_em,
+          rostoStatus: r.rosto_status,
+          fotoUrl: await assinar(r.selfie_path),
+          referenciaUrl: await assinar(refPorId[r.perfil_id]),
+        }))
+      );
+      return jsonResponse({ pendentes });
+    }
+
+    if (action === 'rosto_decidir') {
+      if (!ehGestorPonto) return jsonResponse({ error: 'Só o RH ou o Administrador conferem as batidas do tablet.' }, 403);
+      if (body.decisao !== 'aprovar' && body.decisao !== 'recusar') return jsonResponse({ error: 'Decisão inválida.' }, 400);
+      const { data: reg } = await ponto
+        .from('registros_ponto')
+        .select('id, empresa_id, perfil_id, tipo, registrado_em, selfie_path, rosto_status, rosto_distancia, registrado_por, conferencia_rosto')
+        .eq('id', body.registroId)
+        .maybeSingle();
+      if (!reg || reg.empresa_id !== perfil.empresa_id || reg.conferencia_rosto !== 'pendente') {
+        return jsonResponse({ error: 'Batida não encontrada ou já conferida.' }, 404);
+      }
+      const competencia = `${diaLocal(reg.registrado_em).slice(0, 7)}-01`;
+      const { data: fechada } = await ponto
+        .from('competencias_fechadas')
+        .select('reaberto')
+        .eq('empresa_id', perfil.empresa_id)
+        .eq('competencia', competencia)
+        .maybeSingle();
+      if (fechada && !fechada.reaberto) return jsonResponse({ error: 'Esta competência já está fechada. Reabra para decidir esta batida.' }, 409);
+      if (body.decisao === 'aprovar') {
+        const { error } = await ponto
+          .from('registros_ponto')
+          .update({ conferencia_rosto: 'aprovada', conferido_por: perfil.id, conferido_em: new Date().toISOString() })
+          .eq('id', reg.id);
+        if (error) return jsonResponse({ error: error.message }, 500);
+        return jsonResponse({ ok: true });
+      }
+      // Recusada: sai do cálculo de horas (sai de registros_ponto) e fica guardada à parte, com a foto.
+      const { error: erroCopia } = await ponto.from('registros_ponto_recusados').insert({
+        id: reg.id,
+        empresa_id: reg.empresa_id,
+        perfil_id: reg.perfil_id,
+        tipo: reg.tipo,
+        registrado_em: reg.registrado_em,
+        selfie_path: reg.selfie_path,
+        rosto_status: reg.rosto_status,
+        rosto_distancia: reg.rosto_distancia,
+        registrado_por: reg.registrado_por,
+        recusado_por: perfil.id,
+      });
+      if (erroCopia) return jsonResponse({ error: erroCopia.message }, 500);
+      const { error } = await ponto.from('registros_ponto').delete().eq('id', reg.id);
+      if (error) return jsonResponse({ error: error.message }, 500);
+      return jsonResponse({ ok: true });
+    }
+    // ======================= fim: tablet de ponto =======================
 
     if (action === 'gerar_dados_teste') {
       // Só pra demonstração/apresentação: cria alguns registros de ponto e
@@ -903,7 +1220,7 @@ serve(async (req: Request) => {
         .lt('data_ref', String(fim).slice(0, 10));
       const diasAbonados = new Set<string>((abonos || []).map((a: { data_ref: string }) => a.data_ref));
 
-      return jsonResponse({ saldoMin: calcularSaldoBancoHoras(registros || [], jornada, diasAbonados) });
+      return jsonResponse({ saldoMin: calcularSaldoBancoHoras(registros || [], jornada, diasAbonados, dadosRow?.payload?.pontoEscala || null, alvoPerfil) });
     }
 
     // ---- Fechamento de competência (mês) — trava o período para

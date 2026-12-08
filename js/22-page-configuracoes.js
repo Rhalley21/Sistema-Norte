@@ -4,13 +4,13 @@
 
 // Espelho local das configurações de segurança do ponto (moram na Edge
 // Function, não no state). Carregado ao abrir a tela.
-let _segurancaPontoUI = { exigeQr: false, exigeSelfie: false };
+let _segurancaPontoUI = { exigeQr: false, exigeSelfie: false, soTablet: false };
 let _segurancaPontoCarregada = false;
 
 async function carregarSegurancaPonto() {
   const { data, error } = await sb.functions.invoke('ponto', { body: { action: 'seguranca_ler' } });
   if (!error && data && !data.error) {
-    _segurancaPontoUI = { exigeQr: !!data.exigeQr, exigeSelfie: !!data.exigeSelfie };
+    _segurancaPontoUI = { exigeQr: !!data.exigeQr, exigeSelfie: !!data.exigeSelfie, soTablet: !!data.soTablet };
     render();
   }
 }
@@ -18,14 +18,15 @@ async function carregarSegurancaPonto() {
 async function salvarSegurancaPonto() {
   const exigeQr = document.getElementById('cfg_ponto_qr').checked;
   const exigeSelfie = document.getElementById('cfg_ponto_selfie').checked;
+  const soTablet = !!document.getElementById('cfg_ponto_tablet')?.checked;
   const { data, error } = await sb.functions.invoke('ponto', {
-    body: { action: 'seguranca_salvar', exigeQr, exigeSelfie },
+    body: { action: 'seguranca_salvar', exigeQr, exigeSelfie, soTablet },
   });
   if (error || data?.error) {
     showToast((data && data.error) || 'Não foi possível salvar.');
     return;
   }
-  _segurancaPontoUI = { exigeQr, exigeSelfie };
+  _segurancaPontoUI = { exigeQr, exigeSelfie, soTablet };
   showToast('Segurança do ponto atualizada.');
 }
 
@@ -57,6 +58,10 @@ function pageConfiguracoes() {
       <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:12px;">
         <input type="checkbox" id="cfg_ponto_selfie" ${_segurancaPontoUI.exigeSelfie ? 'checked' : ''}>
         Exigir <b>selfie</b> no momento da batida
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;font-size:13px;margin-bottom:12px;">
+        <input type="checkbox" id="cfg_ponto_tablet" ${_segurancaPontoUI.soTablet ? 'checked' : ''}>
+        Bater ponto <b>só no tablet</b> da entrada, com a conferência do rosto (o celular passa a mostrar só as horas)
       </label>
       <button class="btn btn-primary" onclick="salvarSegurancaPonto()">Salvar segurança do ponto</button>
       <div class="notice info" style="margin-top:12px;">Com o QR ligado, deixe a tela <b>Totem de ponto</b> aberta na entrada da empresa. A selfie fica registrada junto de cada batida para conferência do RH (atenção à LGPD ao usar imagens).</div>
