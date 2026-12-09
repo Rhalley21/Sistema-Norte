@@ -6,8 +6,9 @@
 // cadastrado dela. A comparação é feita no SERVIDOR (Edge Function "ponto", ação tablet_bater): o tablet só calcula o
 // "código" do rosto de agora (128 números) e manda junto com a foto. O rosto guardado nunca sai do servidor.
 //
-// - Rosto não bateu: tenta 3 vezes; na terceira a batida entra mesmo assim, com a foto, para o RH conferir.
-// - Pessoa sem rosto cadastrado: a batida entra com a foto, para o RH conferir.
+// - Rosto não bateu: NÃO registra (dá erro). Depois de 3 tentativas, ou se a câmera não ler o rosto de jeito nenhum,
+//   aparece "RH confirmar entrada/saída": o RH digita o PIN do tablet e a batida entra, marcada como confirmada pelo RH.
+// - Pessoa sem rosto cadastrado: também não registra; só com a confirmação do RH (ou depois de cadastrar o rosto).
 // - Cadastro do rosto: só o Administrador ou o RH, no tablet, com a pessoa presente e depois de ela aceitar o termo.
 // - Sair do modo tablet e abrir o cadastro de rostos pedem o PIN escolhido na ativação.
 // Biblioteca de rosto: vendor/face-api (MIT), carregada só nesta tela.
@@ -110,6 +111,7 @@ async function confirmarPinTablet() {
     state.route = 'dashboard';
     return render();
   }
+  if (_tab.pinPara === 'confirmar') return confirmarBatidaPeloRh();
   abrirCadastroRostos();
 }
 function voltarListaTablet() {
@@ -121,6 +123,20 @@ function voltarListaTablet() {
 }
 
 // ---------- pessoas ----------
+// Para o cadastro de rostos: TODAS as pessoas ativas, mesmo sem acesso ao sistema (o acesso é criado na hora,
+// automaticamente, só para o ponto: ver garantirAcessoParaTablet).
+function pessoasParaCadastro() {
+  return (state.colaboradores || [])
+    .filter((c) => !c.inativo && !c.anonimizado)
+    .map((c) => ({ colabId: c.id, perfilId: c.perfilId || null, nome: c.nome || 'Sem nome' }))
+    .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+}
+async function garantirAcessoParaTablet(pessoa) {
+  const colab = (state.colaboradores || []).find((c) => c.id === pessoa.colabId);
+  if (!colab) return { erro: 'Pessoa não encontrada.' };
+  return criarAcessoAutomatico(colab); // js/60: login automático, só para o ponto
+}
+
 function pessoasDoTablet() {
   return (state.colaboradores || [])
     .filter((c) => !c.inativo && !c.anonimizado && c.perfilId)
@@ -146,7 +162,11 @@ function buscarNoTablet(valor) {
 }
 function renderNomesTablet() {
   const lista = filtrarPessoasTablet(_tab.busca);
-  if (!lista.length) return '<div class="empty">Ninguém com esse nome.</div>';
+  if (!lista.length) {
+    if (!pessoasDoTablet().length)
+      return '<div class="empty">Ainda não tem ninguém no tablet. O Administrador ou o RH toca em <b>Cadastrar rostos</b> (lá em cima) e cadastra a equipe; depois disso os nomes aparecem aqui.</div>';
+    return '<div class="empty">Ninguém com esse nome.</div>';
+  }
   return lista
     .map(
       (p) => `<button class="tab-nome" onclick="escolherPessoaTablet('${p.perfilId}')">
@@ -241,6 +261,7 @@ function escolherPessoaTablet(perfilId) {
   _tab.pessoa = pessoa;
   _tab.tela = 'camera';
   _tab.tentativas = 0;
+  _tab.ultimaFoto = null;
   _tab.msg = 'Preparando a câmera…';
   render();
   setTimeout(iniciarLeituraTablet, 60);
@@ -259,9 +280,7 @@ async function iniciarLeituraTablet() {
   if (!video) return;
   mensagemCameraTablet('Olhe para a câmera.');
   _tabLimite = setTimeout(() => {
-    voltarListaTablet();
-    _tab.msg = 'Não consegui ver o rosto. Toque no seu nome e tente de novo.';
-    render();
+    if (_tab.tela === 'camera') irParaFalhaTablet('nao_leu');
   }, TABLET_ESPERA_ROSTO_MS);
   _tabLaco = setInterval(async () => {
     if (_tab.ocupado || _tab.tela !== 'camera') return;
@@ -279,9 +298,9 @@ async function iniciarLeituraTablet() {
 }
 async function enviarBatidaTablet({ descritor, foto }) {
   mensagemCameraTablet('Conferindo…');
-  const forcar = _tab.tentativas >= TABLET_TENTATIVAS - 1;
+  _tab.ultimaFoto = foto;
   const { data, error } = await sb.functions.invoke('ponto', {
-    body: { action: 'tablet_bater', perfilId: _tab.pessoa.perfilId, descritor, fotoBase64: foto, forcar },
+    body: { action: 'tablet_bater', perfilId: _tab.pessoa.perfilId, descritor, fotoBase64: foto },
   });
   if (error || data?.error) {
     if (data?.codigo === 'sem_rosto') return mensagemCameraTablet('Olhe para a câmera.');
@@ -291,21 +310,25 @@ async function enviarBatidaTablet({ descritor, foto }) {
     return render();
   }
   if (!data.registrado) {
+    if (data.motivo === 'sem_cadastro') return irParaFalhaTablet('sem_cadastro');
     _tab.tentativas++;
-    mensagemCameraTablet(`Não reconheci. Tente de novo (${_tab.tentativas + 1} de ${TABLET_TENTATIVAS}).`);
+    if (_tab.tentativas >= TABLET_TENTATIVAS) return irParaFalhaTablet('rosto_diferente');
+    mensagemCameraTablet(`O rosto não confere. Tente de novo (${_tab.tentativas + 1} de ${TABLET_TENTATIVAS}).`);
     await new Promise((r) => setTimeout(r, 1200));
     return;
   }
+  mostrarResultadoTablet(data);
+}
+function mostrarResultadoTablet(data) {
   pararCameraTablet();
   _tab.tela = 'resultado';
   _tab.resultado = {
     tipo: data.registro.tipo,
     hora: data.registro.registrado_em,
     nome: data.nome || _tab.pessoa.nome,
-    conferir: !!data.conferir,
-    status: data.rostoStatus,
+    confirmadoRh: !!data.confirmadoRh,
   };
-  registrarAuditoria('ponto.tablet_batida', {
+  registrarAuditoria(data.confirmadoRh ? 'ponto.tablet_batida_confirmada_rh' : 'ponto.tablet_batida', {
     perfilId: _tab.pessoa.perfilId,
     tipo: data.registro.tipo,
     rosto: data.rostoStatus,
@@ -314,6 +337,45 @@ async function enviarBatidaTablet({ descritor, foto }) {
   setTimeout(() => {
     if (_tab.tela === 'resultado') voltarListaTablet();
   }, 4500);
+}
+// Não deu para registrar pelo rosto: guarda uma foto do momento (se a câmera estiver aberta), desliga a câmera e mostra
+// o erro com a opção de o RH confirmar.
+function irParaFalhaTablet(motivo) {
+  const video = document.getElementById('tab-video');
+  try {
+    if (video && video.videoWidth && !_tab.ultimaFoto) _tab.ultimaFoto = fotoDoVideo(video);
+  } catch (e) {
+    /* sem foto */
+  }
+  pararCameraTablet();
+  _tab.tela = 'falhou';
+  _tab.falha = motivo;
+  render();
+}
+function tentarDeNovoTablet() {
+  const pessoa = _tab.pessoa;
+  if (pessoa) escolherPessoaTablet(pessoa.perfilId);
+}
+// O RH, presente, confirma a batida (já digitou o PIN do tablet). A batida entra sem a conferência do rosto, marcada
+// como confirmada pelo RH, com a foto do momento quando houver.
+async function confirmarBatidaPeloRh() {
+  _tab.tela = 'pin';
+  _tab.msg = 'Registrando…';
+  render();
+  const { data, error } = await sb.functions.invoke('ponto', {
+    body: {
+      action: 'tablet_bater',
+      perfilId: _tab.pessoa.perfilId,
+      confirmadoRh: true,
+      fotoBase64: _tab.ultimaFoto || null,
+    },
+  });
+  if (error || data?.error || !data?.registrado) {
+    _tab.tela = 'lista';
+    _tab.msg = (data && data.error) || 'Não foi possível registrar. Confira a internet e tente de novo.';
+    return render();
+  }
+  mostrarResultadoTablet(data);
 }
 
 // ---------- cadastro de rostos ----------
@@ -326,8 +388,8 @@ async function abrirCadastroRostos() {
     _tab.msg = 'O banco de ponto ainda não tem a tabela de rostos: rode o 07-rosto-tablet.sql do banco de ponto.';
   if (_tab.tela === 'cadastro_lista') render();
 }
-function iniciarCadastroRosto(perfilId) {
-  const pessoa = pessoasDoTablet().find((p) => p.perfilId === perfilId);
+function iniciarCadastroRosto(colabId) {
+  const pessoa = pessoasParaCadastro().find((p) => p.colabId === colabId);
   if (!pessoa) return;
   _tab.pessoa = pessoa;
   _tab.tela = 'cadastro_termo';
@@ -345,7 +407,19 @@ const PASSOS_CADASTRO = [
   'Vire o rosto um pouco para a esquerda.',
   'Agora um pouco para a direita.',
 ];
-function aceitarTermoRosto() {
+async function aceitarTermoRosto() {
+  // Quem nunca teve acesso ao sistema ganha um agora, automático, só para o ponto.
+  if (!_tab.pessoa.perfilId) {
+    _tab.msg = 'Preparando…';
+    render();
+    const r = await garantirAcessoParaTablet(_tab.pessoa);
+    if (r.erro) {
+      _tab.tela = 'cadastro_lista';
+      _tab.msg = r.erro;
+      return render();
+    }
+    _tab.pessoa.perfilId = r.perfilId;
+  }
   _tab.tela = 'cadastro_camera';
   _tab.amostras = [];
   _tab.fotoCadastro = null;
@@ -471,24 +545,44 @@ function renderTelaTablet() {
     const r = t.resultado;
     const hora = new Date(r.hora).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
     return `
-      <div class="tab-resultado ${r.conferir ? 'tab-resultado-conferir' : ''}" role="status">
-        <div class="tab-check" aria-hidden="true">${r.conferir ? '!' : '✓'}</div>
+      <div class="tab-resultado ${r.confirmadoRh ? 'tab-resultado-conferir' : ''}" role="status">
+        <div class="tab-check" aria-hidden="true">✓</div>
         <h2>${r.tipo === 'entrada' ? 'Entrada' : 'Saída'} registrada às ${hora}</h2>
         <p>${escaparHtml(r.nome)}</p>
-        ${
-          r.conferir
-            ? `<p class="small-muted">${r.status === 'sem_cadastro' ? 'Seu rosto ainda não está cadastrado.' : 'Não consegui confirmar o seu rosto.'} A foto vai para o RH conferir.</p>`
-            : ''
-        }
+        ${r.confirmadoRh ? '<p class="small-muted">Confirmada pelo RH.</p>' : ''}
         <button class="btn btn-primary" onclick="voltarListaTablet()">Pronto</button>
+      </div>`;
+  }
+  if (t.tela === 'falhou') {
+    const textos = {
+      rosto_diferente: [
+        'O rosto não confere',
+        `Este rosto não é o cadastrado para ${t.pessoa?.nome || 'esta pessoa'}. A batida NÃO foi registrada.`,
+      ],
+      sem_cadastro: [
+        'Rosto não cadastrado',
+        `${t.pessoa?.nome || 'Esta pessoa'} ainda não tem o rosto cadastrado. A batida NÃO foi registrada.`,
+      ],
+      nao_leu: ['Não consegui ler o rosto', 'A câmera não conseguiu ver o rosto. A batida NÃO foi registrada.'],
+    }[t.falha] || ['Não registrado', 'A batida não foi registrada.'];
+    return `
+      <div class="tab-resultado tab-resultado-erro" role="alert">
+        <div class="tab-check" aria-hidden="true">✕</div>
+        <h2>${escaparHtml(textos[0])}</h2>
+        <p>${escaparHtml(textos[1])}</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
+          ${t.falha === 'sem_cadastro' ? '' : '<button class="btn btn-primary" onclick="tentarDeNovoTablet()">Tentar de novo</button>'}
+          <button class="btn btn-ghost" onclick="pedirPinTablet('confirmar')">RH confirmar ${t.falha === 'sem_cadastro' ? 'a batida' : 'entrada/saída'}</button>
+          <button class="btn btn-ghost" onclick="voltarListaTablet()">Voltar</button>
+        </div>
       </div>`;
   }
   if (t.tela === 'pin') {
     const teclas = [1, 2, 3, 4, 5, 6, 7, 8, 9, 'apagar', 0, 'ok'];
     return `
       <div class="tab-pin">
-        <h2>${t.pinPara === 'sair' ? 'Sair do modo tablet' : 'Cadastrar rostos'}</h2>
-        <p class="small-muted">Digite o PIN do tablet.</p>
+        <h2>${t.pinPara === 'sair' ? 'Sair do modo tablet' : t.pinPara === 'confirmar' ? `RH: confirmar a batida de ${escaparHtml(t.pessoa?.nome || '')}` : 'Cadastrar rostos'}</h2>
+        <p class="small-muted">${t.pinPara === 'confirmar' ? 'Só o RH ou o Administrador, com a pessoa presente. Digite o PIN do tablet.' : 'Digite o PIN do tablet.'}</p>
         <div class="tab-pin-pontos" aria-label="${t.pin.length} números digitados">${'●'.repeat(t.pin.length) || '&nbsp;'}</div>
         ${t.msg ? `<div class="tab-msg tab-msg-erro">${escaparHtml(t.msg)}</div>` : ''}
         <div class="tab-teclado">${teclas
@@ -504,7 +598,7 @@ function renderTelaTablet() {
       </div>`;
   }
   if (t.tela === 'cadastro_lista') {
-    const pessoas = pessoasDoTablet();
+    const pessoas = pessoasParaCadastro();
     const com = t.rostos ? pessoas.filter((p) => t.rostos.has(p.perfilId)).length : 0;
     return `
       <div class="tab-cadastro">
@@ -516,10 +610,10 @@ function renderTelaTablet() {
         ${t.msg ? `<div class="notice info">${escaparHtml(t.msg)}</div>` : ''}
         <ul class="lista-escala">${pessoas
           .map((p) => {
-            const tem = t.rostos && t.rostos.has(p.perfilId);
+            const tem = !!(p.perfilId && t.rostos && t.rostos.has(p.perfilId));
             return `<li><span><b>${escaparHtml(p.nome)}</b> · <span class="${tem ? '' : 'small-muted'}">${tem ? 'rosto cadastrado' : 'sem rosto'}</span></span>
               <span style="display:flex;gap:6px;">
-                <button class="btn ${tem ? 'btn-ghost' : 'btn-primary'} btn-sm" onclick="iniciarCadastroRosto('${p.perfilId}')">${tem ? 'Refazer' : 'Cadastrar'}</button>
+                <button class="btn ${tem ? 'btn-ghost' : 'btn-primary'} btn-sm" onclick="iniciarCadastroRosto('${p.colabId}')">${tem ? 'Refazer' : 'Cadastrar'}</button>
                 ${tem ? `<button class="btn btn-ghost btn-sm" aria-label="Apagar o rosto de ${escaparHtml(p.nome)}" onclick="apagarRostoTablet('${p.perfilId}')">Apagar</button>` : ''}
               </span></li>`;
           })
@@ -573,7 +667,7 @@ function renderAtivarTablet() {
         <ol class="tab-passos-lista">
           <li>Primeiro, cadastre o rosto de cada pessoa (no tablet, em "Cadastrar rostos"). Ela aceita o termo na hora.</li>
           <li>Para bater o ponto, a pessoa toca no nome e olha para a câmera. Entrada ou saída é automático.</li>
-          <li>Se o rosto não bater em 3 tentativas, a batida entra com a foto e vai para a Conferência de Ponto.</li>
+          <li>Se o rosto não for o cadastrado, dá erro e a batida não entra. Se não ler de jeito nenhum, o RH toca em "RH confirmar" e digita o PIN.</li>
           <li>Para o ponto valer só no tablet, ligue "Bater ponto só no tablet" em Configurações.</li>
         </ol>
         <p class="small-muted">Dica: fixe a tela do navegador no tablet (Android: "Fixar app"; iPad: "Acesso Guiado") para ninguém sair do sistema.</p>

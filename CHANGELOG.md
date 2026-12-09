@@ -5,6 +5,21 @@ de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
 
+## v0.139.0 — Espelho de ponto do mês para imprimir
+
+- **Conferência de Ponto → "Espelho de ponto do mês"** (Administrador e RH): escolhe o mês (já vem o mês anterior) e "Todos" ou uma pessoa, e clica em **Imprimir** (abre a impressão do navegador) ou **Baixar PDF**.
+- Uma página A4 por pessoa: empresa, CNPJ, competência, nome, função, admissão e jornada; um dia por linha com as batidas (entrada/saída), horas trabalhadas (almoço descontado), atraso, extra e observação (feriado, folga, dia de descanso, atestado/abono, sem marcação, marcação incompleta). No fim, os totais do mês (horas, atrasos, extras, saldo, faltas, marcações incompletas), a declaração e as linhas de assinatura do colaborador e do RH.
+- Mesma conta das outras telas (jornada do dia com sábado, folgas e feriados). Dias depois de hoje e antes da admissão não contam falta.
+- **Somente ponto: cadastrar já cria o acesso.** Ao cadastrar uma pessoa sem usuário, o sistema cria o acesso dela na hora (login automático "nome+sobrenome" com 4 números, papel Colaborador) e mostra o login e a senha provisória uma vez. O tablet usa a mesma função.
+- **Folgas no cadastro de cada pessoa.** O cadastro do modo Somente ponto tem "Dias de folga na semana" (domingo e sábado já marcados; o sábado pode ter horário próprio). Na jornada (Colaboradores), dia desmarcado = folga, e a jornada ganhou o quadro "Folgas avulsas" da pessoa (um dia específico). O resumo da jornada mostra os dias de folga ("folga Qua, Dom").
+
+- **Tablet: rosto errado dá erro.** Se o rosto não é o cadastrado para a pessoa (ou ela ainda não tem rosto), a batida NÃO é registrada e aparece o erro em vermelho. Depois de 3 tentativas, ou quando a câmera não consegue ler o rosto, aparece **"RH confirmar entrada/saída"**: o RH (ou Administrador), presente, digita o PIN do tablet e a batida entra marcada como confirmada pelo RH, com a foto do momento quando houver. As batidas não vão mais para a fila de conferência.
+
+## v0.138.1 — Tablet: cadastro de rostos para quem não tem acesso
+
+- **Correção**: a lista do tablet mostrava só quem já tinha acesso ao sistema (login), então numa empresa em que ninguém tinha acesso a lista ficava vazia. Agora "Cadastrar rostos" mostra **todas** as pessoas ativas; para quem não tem acesso, o tablet cria um automaticamente na hora do cadastro (login "nome+sobrenome" com 4 números, papel Colaborador), só para o ponto. Depois do cadastro, a pessoa aparece na lista de bater ponto.
+- Lista de bater ponto vazia agora explica o que fazer ("toque em Cadastrar rostos").
+
 ## v0.138.0 — Tablet de ponto com conferência de rosto
 
 - **Tablet na entrada** (Pessoas → Tablet de ponto, do Administrador e do RH): ativado no próprio tablet com um PIN. O menu some e a tela mostra só os nomes, com busca. A pessoa toca no nome e olha para a câmera; entrada ou saída é automático. Sair do modo tablet e cadastrar rostos pedem o PIN.

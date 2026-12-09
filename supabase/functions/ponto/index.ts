@@ -243,12 +243,13 @@ function distanciaRosto(a: number[], b: number[]): number {
 function menorDistancia(vivo: number[], guardados: number[][]): number {
   return guardados.reduce((m, g) => Math.min(m, distanciaRosto(vivo, g)), Infinity);
 }
-// O que fazer com a batida do tablet. "forcar" = o tablet já tentou 3 vezes: registra e manda o RH conferir.
-function decidirRosto(temCadastro: boolean, distancia: number | null, forcar: boolean) {
-  if (!temCadastro) return { registrar: true, status: 'sem_cadastro', conferir: true };
-  if (distancia !== null && distancia <= ROSTO_LIMIAR) return { registrar: true, status: 'conferido', conferir: false };
-  if (forcar) return { registrar: true, status: 'nao_conferido', conferir: true };
-  return { registrar: false, status: 'nao_conferido', conferir: false };
+// O que fazer com a batida do tablet. Rosto diferente ou sem cadastro NÃO registra. "confirmadoRh" = o RH, presente
+// no tablet, digitou o PIN e confirmou a batida: registra sem a conferência do rosto, já marcada como conferida pelo RH.
+function decidirRosto(temCadastro: boolean, distancia: number | null, confirmadoRh: boolean) {
+  if (confirmadoRh) return { registrar: true, status: temCadastro ? 'nao_conferido' : 'sem_cadastro', motivo: 'confirmado_rh' };
+  if (!temCadastro) return { registrar: false, status: 'sem_cadastro', motivo: 'sem_cadastro' };
+  if (distancia !== null && distancia <= ROSTO_LIMIAR) return { registrar: true, status: 'conferido', motivo: 'rosto_conferido' };
+  return { registrar: false, status: 'nao_conferido', motivo: 'rosto_diferente' };
 }
 // Cadastro: 3 a 5 amostras válidas e da mesma pessoa entre si.
 function conferirAmostrasCadastro(amostras: unknown): string | null {
@@ -558,10 +559,11 @@ serve(async (req: Request) => {
       if (!ehGestorPonto) return jsonResponse({ error: 'O tablet de ponto precisa estar aberto com a conta do Administrador ou do RH.' }, 403);
       const pessoa = await pessoaDaEmpresa(body.perfilId);
       if (!pessoa) return jsonResponse({ error: 'Pessoa não encontrada nesta empresa (ou desligada).' }, 404);
+      const confirmadoRh = body.confirmadoRh === true; // o tablet só está aberto com conta de Administrador/RH (ehGestorPonto)
       const vivo = body.descritor;
-      if (!descritorValido(vivo)) return jsonResponse({ error: 'Não encontrei um rosto na foto. Olhe para a câmera e tente de novo.', codigo: 'sem_rosto' }, 400);
-      const foto = lerImagemBase64(body.fotoBase64 || '');
-      if (!foto) return jsonResponse({ error: 'A foto da batida não chegou. Tente de novo.', codigo: 'foto_faltando' }, 400);
+      if (!confirmadoRh && !descritorValido(vivo)) return jsonResponse({ error: 'Não encontrei um rosto na foto. Olhe para a câmera e tente de novo.', codigo: 'sem_rosto' }, 400);
+      const foto = body.fotoBase64 ? lerImagemBase64(body.fotoBase64) : null;
+      if (!foto && !confirmadoRh) return jsonResponse({ error: 'A foto da batida não chegou. Tente de novo.', codigo: 'foto_faltando' }, 400);
 
       const { data: cadastro, error: erroCad } = await ponto
         .from('rostos_ponto')
@@ -571,10 +573,10 @@ serve(async (req: Request) => {
         .maybeSingle();
       if (erroCad) return jsonResponse({ error: 'O banco de ponto ainda não tem a tabela de rostos: rode o 07-rosto-tablet.sql do banco de ponto.', codigo: 'falta_sql_ponto_07' }, 500);
       const guardados = ((cadastro?.descritores as unknown[]) || []).filter(descritorValido) as number[][];
-      const distancia = guardados.length ? menorDistancia(vivo, guardados) : null;
-      const decisao = decidirRosto(guardados.length > 0, distancia, !!body.forcar);
+      const distancia = guardados.length && descritorValido(vivo) ? menorDistancia(vivo, guardados) : null;
+      const decisao = decidirRosto(guardados.length > 0, distancia, confirmadoRh);
       if (!decisao.registrar) {
-        return jsonResponse({ registrado: false, motivo: 'rosto_diferente' });
+        return jsonResponse({ registrado: false, motivo: decisao.motivo });
       }
 
       const { data: ultima } = await ponto
@@ -585,9 +587,15 @@ serve(async (req: Request) => {
         .limit(1)
         .maybeSingle();
       const tipo = !ultima || ultima.tipo === 'saida' ? 'entrada' : 'saida';
-      const nome = `${perfil.empresa_id}/${pessoa.id}/${Date.now()}-tablet.${foto.ext}`;
-      const up = await ponto.storage.from('selfies-ponto').upload(nome, foto.bytes, { contentType: foto.mediaType, upsert: false });
-      if (up.error) return jsonResponse({ error: 'Não foi possível guardar a foto. Tente de novo.', codigo: 'foto_falhou' }, 500);
+      let nome: string | null = null;
+      if (foto) {
+        nome = `${perfil.empresa_id}/${pessoa.id}/${Date.now()}-tablet.${foto.ext}`;
+        const up = await ponto.storage.from('selfies-ponto').upload(nome, foto.bytes, { contentType: foto.mediaType, upsert: false });
+        if (up.error) {
+          if (!confirmadoRh) return jsonResponse({ error: 'Não foi possível guardar a foto. Tente de novo.', codigo: 'foto_falhou' }, 500);
+          nome = null; // confirmada pelo RH: registra mesmo sem a foto
+        }
+      }
       const { data, error } = await ponto
         .from('registros_ponto')
         .insert({
@@ -599,13 +607,16 @@ serve(async (req: Request) => {
           selfie_path: nome,
           rosto_status: decisao.status,
           rosto_distancia: distancia === null ? null : Math.round(distancia * 1000) / 1000,
-          conferencia_rosto: decisao.conferir ? 'pendente' : null,
+          // confirmada pelo RH no tablet: já entra conferida, por quem estava logado
+          conferencia_rosto: confirmadoRh ? 'aprovada' : null,
+          conferido_por: confirmadoRh ? perfil.id : null,
+          conferido_em: confirmadoRh ? new Date().toISOString() : null,
           registrado_por: perfil.id,
         })
         .select('id, tipo, registrado_em')
         .single();
       if (error) return jsonResponse({ error: 'Não foi possível registrar: confira se o 07-rosto-tablet.sql do banco de ponto foi rodado.', detalhe: error.message }, 500);
-      return jsonResponse({ registrado: true, registro: data, nome: pessoa.nome, rostoStatus: decisao.status, conferir: decisao.conferir });
+      return jsonResponse({ registrado: true, registro: data, nome: pessoa.nome, rostoStatus: decisao.status, confirmadoRh });
     }
 
     if (action === 'rosto_cadastrar') {

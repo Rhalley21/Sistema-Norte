@@ -38,7 +38,8 @@ const ESTADO = () => ({
 function montar({ somente = true, ponto = true, papel = 'owner', role = 'admin', campos = {}, sbFalso = null } = {}) {
   const ctx = criarContextoBase({});
   const reg = { toasts: [], renders: 0, confirmar: true };
-  ctx.document.getElementById = (id) => (id in campos ? { value: campos[id] } : null);
+  ctx.document.getElementById = (id) =>
+    id in campos ? (typeof campos[id] === 'boolean' ? { checked: campos[id] } : { value: campos[id] }) : null;
   if (sbFalso) ctx.sb = sbFalso;
   vm.runInContext(
     `var somentePonto = ${somente}; var pontoHabilitado = ${ponto}; var souSuperAdmin = false; var meuPapelReal = '${papel}';
@@ -138,6 +139,8 @@ const CAMPOS = (extra = {}) => ({
   pp_almoco_inicio: '11:30',
   pp_almoco_fim: '12:30',
   pp_tolerancia: '10',
+  pp_folga_0: true, // folgas da semana: domingo e sábado (o padrão do formulário)
+  pp_folga_6: true,
   ...extra,
 });
 test('cadastrar pessoa: sem cargo, estrutura nem gestor; com a função escrita, o usuário e a jornada', () => {
@@ -170,8 +173,20 @@ test('cadastrar pessoa: sem cargo, estrutura nem gestor; com a função escrita,
   assert.match(m.reg.toasts.at(-1), /Ela já pode bater o ponto/);
 });
 
-test('cadastrar pessoa sem usuário e com a jornada padrão; a tolerância fica entre 0 e 60 minutos', () => {
+test('cadastrar pessoa sem usuário: o acesso é criado na hora (login automático) e o login aparece uma vez', async () => {
+  const pedidos = [];
+  const sbFalso = {
+    functions: {
+      invoke: async (nome, { body }) => {
+        pedidos.push([nome, body]);
+        return {
+          data: { perfilId: 'perfil-novo', login: `${body.login}.x@acesso.norte.interno`, senhaProvisoria: 'Senha123' },
+        };
+      },
+    },
+  };
   const m = montar({
+    sbFalso,
     campos: CAMPOS({
       pp_perfil: '',
       pp_funcao: '',
@@ -182,13 +197,61 @@ test('cadastrar pessoa sem usuário e com a jornada padrão; a tolerância fica 
       pp_tolerancia: '500',
     }),
   });
-  m.run('addColaboradorPonto()');
+  let salvou = 0;
+  m.ctx.salvarEstado = async () => salvou++;
+  await m.run('addColaboradorPonto()');
   const [c] = JSON.parse(m.run('JSON.stringify(state.colaboradores)'));
-  assert.deepEqual(
-    [c.perfilId, c.funcao, c.jornada.entrada, c.jornada.saida, c.jornada.toleranciaMin],
-    [null, '', '08:00', '17:00', 60]
+  assert.deepEqual([c.funcao, c.jornada.entrada, c.jornada.saida, c.jornada.toleranciaMin], ['', '08:00', '17:00', 60]);
+  assert.equal(pedidos.length, 1);
+  assert.equal(pedidos[0][0], 'acesso-sem-email');
+  assert.match(pedidos[0][1].login, /^mariasouza\d{4}$/);
+  assert.equal(pedidos[0][1].papel, 'colaborador');
+  assert.equal(c.perfilId, 'perfil-novo');
+  assert.equal(salvou, 1);
+  assert.equal(m.run('_criarAcessoColabId'), c.id);
+  assert.equal(m.run('_resultadoAcessoSemEmail.senhaProvisoria'), 'Senha123');
+  assert.equal(
+    m.run('_resultadoAcessoSemEmail.colabId'),
+    c.id,
+    'o cartão com login e senha aparece na linha da pessoa'
   );
-  assert.match(m.reg.toasts.at(-1), /Crie o acesso dela/);
+  assert.match(m.run('pageColaboradoresPonto()'), /Senha123/);
+  assert.match(m.reg.toasts.at(-1), /acesso criado/);
+});
+
+test('se o acesso automático falhar, a pessoa fica cadastrada e o motivo aparece', async () => {
+  const sbFalso = { functions: { invoke: async () => ({ data: { error: 'Seu plano não permite mais usuários.' } }) } };
+  const m = montar({ sbFalso, campos: CAMPOS({ pp_perfil: '' }) });
+  m.ctx.salvarEstado = async () => {};
+  await m.run('addColaboradorPonto()');
+  assert.equal(m.run('state.colaboradores.length'), 1);
+  assert.equal(m.run('state.colaboradores[0].perfilId'), null);
+  assert.match(m.reg.toasts.at(-1), /acesso não foi criado: Seu plano/);
+});
+
+test('dias de folga do cadastro: os marcados viram folga; sábado pode ter horário próprio; pelo menos um dia de trabalho', () => {
+  const m = montar({
+    campos: CAMPOS({ pp_folga_6: false, pp_folga_3: true, pp_sab_entrada: '08:00', pp_sab_saida: '12:00' }),
+  });
+  m.run('addColaboradorPonto()');
+  const s = JSON.parse(m.run('JSON.stringify(state.colaboradores[0].jornada.semana)'));
+  assert.equal(s[0], null);
+  assert.equal(s[3], null, 'quarta marcada como folga');
+  assert.deepEqual(s[6], { entrada: '08:00', saida: '12:00', almocoInicio: '', almocoFim: '' });
+  assert.equal(s[1].saida, '16:30');
+  assert.match(m.run('resumoSemana(state.colaboradores[0].jornada)'), /folga Qua, Dom/);
+  const sabMesmo = montar({ campos: CAMPOS({ pp_folga_6: false }) });
+  sabMesmo.run('addColaboradorPonto()');
+  assert.equal(
+    JSON.parse(sabMesmo.run('JSON.stringify(state.colaboradores[0].jornada.semana)'))[6].saida,
+    '16:30',
+    'sábado sem horário próprio usa o mesmo'
+  );
+  const todos = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map((d) => [`pp_folga_${d}`, true]));
+  const nada = montar({ campos: CAMPOS(todos) });
+  nada.run('addColaboradorPonto()');
+  assert.equal(nada.run('state.colaboradores.length'), 0);
+  assert.match(nada.reg.toasts.at(-1), /pelo menos um dia/);
 });
 
 test('o cadastro recusa: sem nome, saída antes da entrada, almoço pela metade ou invertido, usuário já ligado a outra pessoa', () => {

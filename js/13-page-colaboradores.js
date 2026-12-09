@@ -722,9 +722,9 @@ function renderFormJornada(p) {
     <tr>
       <td colspan="7">
         <div class="card" style="background:var(--surface-2);margin:0;">
-          <h3 style="font-size:14px;">Jornada de ${escaparHtml(p.nome)} <small>O ponto compara as batidas com o horário de cada dia. Dia sem marcar é descanso.</small></h3>
+          <h3 style="font-size:14px;">Jornada de ${escaparHtml(p.nome)} <small>O ponto compara as batidas com o horário de cada dia. Dia desmarcado é folga.</small></h3>
           <table class="tabela-jornada">
-            <thead><tr><th>Dia</th><th>Entrada</th><th>Saída</th><th>Almoço, início</th><th>Almoço, fim</th></tr></thead>
+            <thead><tr><th>Dia <small>(desmarcado = folga)</small></th><th>Entrada</th><th>Saída</th><th>Almoço, início</th><th>Almoço, fim</th></tr></thead>
             <tbody>${linhas}</tbody>
           </table>
           <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-top:12px;">
@@ -732,6 +732,7 @@ function renderFormJornada(p) {
             <button class="btn btn-ghost" onclick="copiarSegundaParaDiasUteis('${p.id}')">Copiar segunda para terça a sexta</button>
             <button class="btn btn-primary" onclick="salvarJornada('${p.id}')">Salvar jornada</button>
           </div>
+          ${typeof renderFolgasDaPessoa === 'function' ? renderFolgasDaPessoa(p) : ''}
         </div>
       </td>
     </tr>`;

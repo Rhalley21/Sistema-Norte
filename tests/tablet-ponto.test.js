@@ -46,31 +46,36 @@ test('rostos reais: a mesma pessoa (mais escura, recortada, pela câmera) passa;
   assert.deepEqual(plano(r.decidirRosto(true, outra, false)), {
     registrar: false,
     status: 'nao_conferido',
-    conferir: false,
+    motivo: 'rosto_diferente',
   });
 });
 
-test(
-  'decisão: sem cadastro registra para conferir; na 3ª tentativa registra para conferir; o limite é 0,5',
-  semTs,
-  () => {
-    const r = regraRosto();
-    assert.deepEqual(plano(r.decidirRosto(false, null, false)), {
-      registrar: true,
-      status: 'sem_cadastro',
-      conferir: true,
-    });
-    assert.deepEqual(plano(r.decidirRosto(true, 0.9, true)), {
-      registrar: true,
-      status: 'nao_conferido',
-      conferir: true,
-    });
-    assert.deepEqual(plano(r.decidirRosto(true, 0.3, true)), { registrar: true, status: 'conferido', conferir: false });
-    assert.equal(r.decidirRosto(true, 0.5, false).registrar, true);
-    assert.equal(r.decidirRosto(true, 0.5001, false).registrar, false);
-    assert.equal(r.decidirRosto(true, null, false).registrar, false);
-  }
-);
+test('decisão: rosto diferente ou sem cadastro NÃO registra; só o RH confirmando; o limite é 0,5', semTs, () => {
+  const r = regraRosto();
+  assert.deepEqual(plano(r.decidirRosto(false, null, false)), {
+    registrar: false,
+    status: 'sem_cadastro',
+    motivo: 'sem_cadastro',
+  });
+  assert.deepEqual(plano(r.decidirRosto(true, 0.9, false)), {
+    registrar: false,
+    status: 'nao_conferido',
+    motivo: 'rosto_diferente',
+  });
+  assert.deepEqual(plano(r.decidirRosto(true, 0.9, true)), {
+    registrar: true,
+    status: 'nao_conferido',
+    motivo: 'confirmado_rh',
+  });
+  assert.deepEqual(plano(r.decidirRosto(false, null, true)), {
+    registrar: true,
+    status: 'sem_cadastro',
+    motivo: 'confirmado_rh',
+  });
+  assert.equal(r.decidirRosto(true, 0.5, false).registrar, true);
+  assert.equal(r.decidirRosto(true, 0.5001, false).registrar, false);
+  assert.equal(r.decidirRosto(true, null, false).registrar, false);
+});
 
 test('código do rosto: 128 números finitos; nada de texto, lista curta ou valores absurdos', semTs, () => {
   const r = regraRosto();
@@ -127,9 +132,13 @@ test('servidor: a pessoa tem de ser da MESMA empresa e estar ativa; o rosto é c
     t,
     /\.from\('rostos_ponto'\)\s*\.select\('descritores'\)\s*\.eq\('empresa_id', perfil\.empresa_id\)\s*\.eq\('perfil_id', pessoa\.id\)/
   );
-  assert.match(t, /const decisao = decidirRosto\(guardados\.length > 0, distancia, !!body\.forcar\);/);
+  assert.match(t, /const decisao = decidirRosto\(guardados\.length > 0, distancia, confirmadoRh\);/);
+  assert.match(t, /const confirmadoRh = body\.confirmadoRh === true;/);
+  assert.match(t, /if \(!confirmadoRh && !descritorValido\(vivo\)\)/);
+  assert.match(t, /return jsonResponse\(\{ registrado: false, motivo: decisao\.motivo \}\);/);
+  assert.match(t, /conferido_por: confirmadoRh \? perfil\.id : null,/);
   assert.match(t, /perfil_id: pessoa\.id,/);
-  assert.match(t, /conferencia_rosto: decisao\.conferir \? 'pendente' : null,/);
+  assert.match(t, /conferencia_rosto: confirmadoRh \? 'aprovada' : null,/);
   assert.match(t, /registrado_por: perfil\.id,/);
   assert.ok(
     !/descritores/.test(t.slice(t.indexOf('return jsonResponse({ registrado: true'))),
@@ -253,7 +262,8 @@ function montar({ papel = 'owner', ponto = true, respostas = {}, guardado = null
     `var empresaIdAtual = 'emp-1'; var meuPerfilId = 'dono'; var meuPapelReal = '${papel}'; var pontoHabilitado = ${ponto}; var somentePonto = false;`,
     ctx
   );
-  for (const f of ['js/02-core-helpers.js', 'js/63-tablet-ponto.js']) vm.runInContext(ler(f), ctx, { filename: f });
+  for (const f of ['js/02-core-helpers.js', 'js/60-somente-ponto.js', 'js/63-tablet-ponto.js'])
+    vm.runInContext(ler(f), ctx, { filename: f });
   Object.assign(ctx, {
     showToast: (m) => reg.toasts.push(m),
     render: () => reg.renders++,
@@ -347,37 +357,71 @@ test('lista de nomes: só pessoas ativas com acesso, busca sem acento, nomes esc
   assert.match(m.run('renderNomesTablet()'), /Ninguém com esse nome/);
 });
 
-test('bater: as duas primeiras tentativas sem reconhecer só repetem; a terceira vai com "forcar" e registra para o RH', async () => {
-  let n = 0;
-  const m = montar({
-    respostas: {
-      tablet_bater: (b) =>
-        ++n < 3
-          ? { registrado: false, motivo: 'rosto_diferente' }
-          : {
-              registrado: true,
-              registro: { tipo: 'entrada', registrado_em: '2026-12-08T11:00:00Z' },
-              nome: 'João Álvares',
-              conferir: b.forcar,
-              rostoStatus: 'nao_conferido',
-            },
-    },
-  });
+test('bater: rosto diferente NÃO registra; depois de 3 tentativas mostra o erro e a opção do RH confirmar', async () => {
+  const m = montar({ respostas: { tablet_bater: { registrado: false, motivo: 'rosto_diferente' } } });
   m.run("_tab.pessoa = { perfilId: 'p-joao', nome: 'João Álvares' }; _tab.tela = 'camera';");
   for (let i = 0; i < 3; i++)
     await m.runA(
       `await enviarBatidaTablet({ descritor: ${JSON.stringify(ROSTOS.pessoaA_camera)}, foto: 'data:image/jpeg;base64,AAAA' })`
     );
   const bat = m.reg.chamadas.filter((c) => c.action === 'tablet_bater');
-  assert.deepEqual(
-    bat.map((c) => c.forcar),
-    [false, false, true]
-  );
+  assert.equal(bat.length, 3);
   assert.ok(
-    bat.every((c) => c.perfilId === 'p-joao' && c.descritor.length === 128 && /^data:image\/jpeg/.test(c.fotoBase64))
+    bat.every(
+      (c) => c.perfilId === 'p-joao' && c.descritor.length === 128 && !('confirmadoRh' in c) && !('forcar' in c)
+    )
   );
+  assert.equal(m.run('_tab.tela'), 'falhou');
+  const html = m.run('renderTelaTablet()');
+  assert.match(html, /O rosto não confere/);
+  assert.match(html, /NÃO foi registrada/);
+  assert.match(html, /pedirPinTablet\('confirmar'\)/);
+  assert.match(html, /Tentar de novo/);
+});
+
+test('sem rosto cadastrado: não registra e oferece só a confirmação do RH', async () => {
+  const m = montar({ respostas: { tablet_bater: { registrado: false, motivo: 'sem_cadastro' } } });
+  m.run("_tab.pessoa = { perfilId: 'p-joao', nome: 'João' }; _tab.tela = 'camera';");
+  await m.runA(`await enviarBatidaTablet({ descritor: [], foto: 'x' })`);
+  assert.equal(m.run('_tab.tela'), 'falhou');
+  const html = m.run('renderTelaTablet()');
+  assert.match(html, /Rosto não cadastrado/);
+  assert.ok(!/Tentar de novo/.test(html));
+});
+
+test('RH confirma com o PIN certo: registra como confirmada pelo RH, com a foto do momento; PIN errado não registra', async () => {
+  const m = montar({
+    respostas: {
+      tablet_bater: (b) =>
+        b.confirmadoRh
+          ? {
+              registrado: true,
+              registro: { tipo: 'saida', registrado_em: '2026-12-08T20:00:00Z' },
+              nome: 'João',
+              confirmadoRh: true,
+            }
+          : { registrado: false, motivo: 'rosto_diferente' },
+    },
+  });
+  campos(m.ctx, { tab_pin: '1357', tab_pin2: '1357' });
+  await m.runA('await ativarModoTablet()');
+  m.run(
+    "_tab.pessoa = { perfilId: 'p-joao', nome: 'João' }; _tab.ultimaFoto = 'data:image/jpeg;base64,FOTO'; _tab.tela = 'falhou'; _tab.falha = 'nao_leu';"
+  );
+  assert.match(m.run('renderTelaTablet()'), /Não consegui ler o rosto/);
+  m.run(
+    "pedirPinTablet('confirmar'); digitarPinTablet(9); digitarPinTablet(9); digitarPinTablet(9); digitarPinTablet(9);"
+  );
+  assert.match(m.run('renderTelaTablet()'), /RH: confirmar a batida de João/);
+  await m.runA('await confirmarPinTablet()');
+  assert.equal(m.reg.chamadas.filter((c) => c.action === 'tablet_bater').length, 0, 'PIN errado: nada registrado');
+  m.run('_tab.pin = ""; digitarPinTablet(1); digitarPinTablet(3); digitarPinTablet(5); digitarPinTablet(7);');
+  await m.runA('await confirmarPinTablet()');
+  const c = m.reg.chamadas.find((x) => x.action === 'tablet_bater');
+  assert.deepEqual([c.perfilId, c.confirmadoRh, c.fotoBase64], ['p-joao', true, 'data:image/jpeg;base64,FOTO']);
   assert.equal(m.run('_tab.tela'), 'resultado');
-  assert.match(m.run('renderTelaTablet()'), /Entrada registrada às[\s\S]*A foto vai para o RH conferir/);
+  assert.match(m.run('renderTelaTablet()'), /Saída registrada às[\s\S]*Confirmada pelo RH/);
+  assert.ok(m.reg.auditoria.some(([e]) => e === 'ponto.tablet_batida_confirmada_rh'));
 });
 
 test('bater: reconheceu de primeira mostra o resultado sem aviso; erro do servidor volta à lista com a mensagem', async () => {
@@ -387,7 +431,6 @@ test('bater: reconheceu de primeira mostra o resultado sem aviso; erro do servid
         registrado: true,
         registro: { tipo: 'saida', registrado_em: '2026-12-08T20:00:00Z' },
         nome: 'Ana',
-        conferir: false,
         rostoStatus: 'conferido',
       },
     },
@@ -396,7 +439,7 @@ test('bater: reconheceu de primeira mostra o resultado sem aviso; erro do servid
   await m.runA(`await enviarBatidaTablet({ descritor: [], foto: 'x' })`);
   const html = m.run('renderTelaTablet()');
   assert.match(html, /Saída registrada/);
-  assert.ok(!/RH conferir/.test(html));
+  assert.ok(!/Confirmada pelo RH/.test(html));
   const e = montar({ respostas: { tablet_bater: { error: 'Pessoa não encontrada nesta empresa (ou desligada).' } } });
   e.run("_tab.pessoa = { perfilId: 'p-ana', nome: 'Ana' }; _tab.tela = 'camera';");
   await e.runA(`await enviarBatidaTablet({ descritor: [], foto: 'x' })`);
@@ -408,16 +451,16 @@ test('cadastro: termo na tela, recusa registrada, envio com consentimento e as 3
   const m = montar({ respostas: { rosto_lista: { rostos: [{ perfilId: 'p-ana' }] }, rosto_cadastrar: { ok: true } } });
   await m.runA('await abrirCadastroRostos()');
   const lista = m.run('renderTelaTablet()');
-  assert.match(lista, /1 de 2 com rosto cadastrado/);
+  assert.match(lista, /1 de 3 com rosto cadastrado/);
   assert.match(lista, /Refazer/);
-  m.run("iniciarCadastroRosto('p-joao')");
+  m.run("iniciarCadastroRosto('c1')");
   const termo = m.run('renderTelaTablet()');
   assert.match(termo, /Li e concordo/);
   assert.match(termo, /código numérico do meu rosto/);
   m.run('recusarTermoRosto()');
   assert.ok(m.reg.auditoria.some(([e]) => e === 'ponto.rosto_termo_recusado'));
   m.run(
-    `iniciarCadastroRosto('p-joao'); _tab.amostras = ${JSON.stringify([ROSTOS.pessoaA_foto, ROSTOS.pessoaA_escura, ROSTOS.pessoaA_recorte])}; _tab.fotoCadastro = 'data:image/jpeg;base64,AA';`
+    `iniciarCadastroRosto('c1'); _tab.amostras = ${JSON.stringify([ROSTOS.pessoaA_foto, ROSTOS.pessoaA_escura, ROSTOS.pessoaA_recorte])}; _tab.fotoCadastro = 'data:image/jpeg;base64,AA';`
   );
   await m.runA('await enviarCadastroRosto()');
   const c = m.reg.chamadas.find((x) => x.action === 'rosto_cadastrar');
@@ -518,4 +561,60 @@ test('ligações: rota, menu, quiosque sem menu, câmera desligada ao sair, Conf
     'model/face_recognition_model.bin',
   ])
     assert.ok(fs.existsSync(path.join(raiz, 'vendor/face-api', f)), f);
+});
+
+test('quem nunca teve acesso aparece no cadastro de rostos e ganha um acesso automático, só para o ponto', async () => {
+  let n = 0;
+  const m = montar();
+  m.ctx.sb.functions.invoke = async (nome, { body }) => {
+    m.reg.chamadas.push({ ...body, funcao: nome });
+    if (nome !== 'acesso-sem-email') return { data: { rostos: [] } };
+    return {
+      data:
+        ++n === 1 ? { error: 'Esse login já está em uso. Escolha outro.' } : { perfilId: 'p-novo', login: body.login },
+    };
+  };
+  let salvou = 0;
+  m.ctx.salvarEstado = async () => salvou++;
+  await m.runA('await abrirCadastroRostos()');
+  assert.match(m.run('renderTelaTablet()'), /Sem login/, 'quem não tem acesso aparece na lista do cadastro');
+  assert.ok(!m.run('pessoasDoTablet()').some((p) => p.nome === 'Sem login'), 'mas não na lista de bater ponto (ainda)');
+  m.run("iniciarCadastroRosto('c4')");
+  await m.runA('await aceitarTermoRosto()');
+  const pedidos = m.reg.chamadas.filter((c) => c.funcao === 'acesso-sem-email');
+  assert.equal(pedidos.length, 2, 'login repetido: tenta outro');
+  assert.ok(
+    pedidos.every((c) => /^semlogin\d{4}$/.test(c.login) && c.papel === 'colaborador' && c.nome === 'Sem login')
+  );
+  assert.equal(m.run("state.colaboradores.find((c) => c.id === 'c4').perfilId"), 'p-novo');
+  assert.equal(salvou, 1);
+  assert.equal(m.run('_tab.tela'), 'cadastro_camera');
+  assert.equal(m.run('_tab.pessoa.perfilId'), 'p-novo');
+  assert.ok(
+    m.run('pessoasDoTablet()').some((p) => p.nome === 'Sem login'),
+    'agora aparece para bater ponto'
+  );
+});
+
+test('se não der para criar o acesso, volta à lista com o motivo e não abre a câmera', async () => {
+  const m = montar({ respostas: { rosto_lista: { rostos: [] } } });
+  m.ctx.sb.functions.invoke = async (nome, { body }) => {
+    m.reg.chamadas.push({ ...body, funcao: nome });
+    return nome === 'acesso-sem-email'
+      ? { data: { error: 'Seu plano não permite mais usuários.' } }
+      : { data: { rostos: [] } };
+  };
+  m.ctx.salvarEstado = async () => {};
+  await m.runA('await abrirCadastroRostos()');
+  m.run("iniciarCadastroRosto('c4')");
+  await m.runA('await aceitarTermoRosto()');
+  assert.equal(m.reg.chamadas.filter((c) => c.funcao === 'acesso-sem-email').length, 1, 'outro erro: não insiste');
+  assert.equal(m.run('_tab.tela'), 'cadastro_lista');
+  assert.match(m.run('_tab.msg'), /plano/);
+});
+
+test('lista de bater ponto vazia explica o que fazer', () => {
+  const m = montar();
+  m.run('state.colaboradores = [{ id: "z", nome: "Sem acesso" }]');
+  assert.match(m.run('renderNomesTablet()'), /Cadastrar rostos/);
 });

@@ -107,7 +107,11 @@ function resumoSemana(jornada) {
     } else grupos.push({ k, ini: i, fim: i });
   }
   if (!grupos.length) return 'Sem dias de trabalho';
-  return grupos.map((g) => `${g.ini === g.fim ? abrev[g.ini] : `${abrev[g.ini]}–${abrev[g.fim]}`} ${g.k}`).join(' · ');
+  const folgas = [1, 2, 3, 4, 5, 6, 0].filter((i) => !chave(jornada.semana[String(i)])).map((i) => abrev[i]);
+  return (
+    grupos.map((g) => `${g.ini === g.fim ? abrev[g.ini] : `${abrev[g.ini]}–${abrev[g.fim]}`} ${g.k}`).join(' · ') +
+    (folgas.length ? ` · folga ${folgas.join(', ')}` : '')
+  );
 }
 
 // Domingo de Páscoa (algoritmo de Meeus/Jones/Butcher, calendário gregoriano).

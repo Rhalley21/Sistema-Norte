@@ -152,3 +152,52 @@ function removerFolga(id) {
   registrarAuditoria('ponto.folga_removida', { perfilId: f.perfilId, data: f.data });
   render();
 }
+
+// ---------- Folgas avulsas DENTRO do cadastro da pessoa (Colaboradores → Jornada) ----------
+// Os dias de folga da semana ficam na própria jornada (dia desmarcado). Aqui ficam as folgas de um dia específico
+// (ex.: compensação), só desta pessoa. Mesmos dados da tela Folgas e feriados (state.pontoEscala.folgas).
+function renderFolgasDaPessoa(p) {
+  if (!pontoHabilitado || !['owner', 'rh'].includes(meuPapelReal)) return '';
+  if (!p.perfilId)
+    return '<p class="small-muted" style="margin:12px 0 0;">Folgas avulsas: crie o acesso desta pessoa ao ponto para lançar folgas de um dia específico.</p>';
+  const hoje = hojeLocalISO();
+  const minhas = escalaPonto()
+    .folgas.filter((f) => f.perfilId === p.perfilId && f.data >= hoje.slice(0, 7) + '-01')
+    .sort((a, b) => a.data.localeCompare(b.data));
+  return `
+    <div style="margin-top:16px;padding-top:12px;border-top:1px solid var(--line);">
+      <h4 style="margin:0 0 8px;font-size:13px;">Folgas avulsas de ${escaparHtml(p.nome)} <small class="small-muted">(um dia específico, além das folgas da semana)</small></h4>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+        <div class="field" style="margin:0;"><label for="folp_data_${p.id}">Data</label><input id="folp_data_${p.id}" type="date" /></div>
+        <div class="field" style="margin:0;min-width:220px;"><label for="folp_motivo_${p.id}">Motivo <small>(opcional)</small></label><input id="folp_motivo_${p.id}" type="text" maxlength="80" placeholder="Ex.: Compensação do sábado" /></div>
+        <button class="btn btn-ghost" onclick="adicionarFolgaDaPessoa('${p.id}')">Lançar folga</button>
+      </div>
+      <ul class="lista-escala">${
+        minhas.length
+          ? minhas
+              .map(
+                (
+                  f
+                ) => `<li><span><b>${dataBR(f.data)}</b> · ${DIAS_SEMANA[diaDaSemanaISO(f.data)]}${f.motivo ? ` · <span class="small-muted">${escaparHtml(f.motivo)}</span>` : ''}</span>
+                  <button class="btn btn-ghost btn-sm" aria-label="Remover a folga de ${dataBR(f.data)}" onclick="removerFolga('${f.id}')">Remover</button></li>`
+              )
+              .join('')
+          : '<li class="small-muted">Nenhuma folga avulsa lançada a partir deste mês.</li>'
+      }</ul>
+    </div>`;
+}
+
+function adicionarFolgaDaPessoa(colabId) {
+  const pessoa = state.colaboradores.find((c) => c.id === colabId && !c.inativo);
+  if (!pessoa || !pessoa.perfilId) return showToast('Crie o acesso desta pessoa antes de lançar folgas.');
+  const data = document.getElementById(`folp_data_${colabId}`)?.value || '';
+  const motivo = (document.getElementById(`folp_motivo_${colabId}`)?.value || '').trim().slice(0, 80);
+  if (!dataValidaISO(data)) return showToast('Escolha a data da folga.');
+  const e = escalaPonto();
+  if (e.folgas.some((f) => f.perfilId === pessoa.perfilId && f.data === data))
+    return showToast(`${pessoa.nome} já tem folga em ${dataBR(data)}.`);
+  e.folgas.push({ id: uid(), perfilId: pessoa.perfilId, data, motivo, ...novoCarimbo() });
+  registrarAuditoria('ponto.folga_lancada', { perfilId: pessoa.perfilId, data, motivo });
+  showToast(`Folga de ${pessoa.nome} em ${dataBR(data)} lançada.`);
+  render();
+}

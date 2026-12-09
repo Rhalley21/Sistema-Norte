@@ -116,6 +116,8 @@ function pageConferenciaPonto() {
 
     ${typeof renderRostoPendentes === 'function' ? renderRostoPendentes() : ''}
 
+    ${typeof renderCardEspelhoPonto === 'function' ? renderCardEspelhoPonto() : ''}
+
     <div class="card">
       <div class="grid3" style="align-items:end;">
         <div class="field"><label>De</label><input type="date" value="${_confInicio}" onchange="_confInicio=this.value;"></div>

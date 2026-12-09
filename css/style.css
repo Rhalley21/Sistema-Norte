@@ -3324,3 +3324,21 @@ td.col-acoes {
     grid-template-columns: 1fr;
   }
 }
+
+/* Dias de folga no cadastro (v0.139.0) */
+.dias-folga {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.dias-folga label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: normal;
+  margin: 0;
+}
+
+.tab-resultado-erro .tab-check {
+  background: #b42318;
+}

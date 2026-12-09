@@ -18,8 +18,8 @@
 ## No dia a dia
 
 - A pessoa toca no nome e olha para a câmera. Aparece "Entrada registrada às 08:02".
-- Se o rosto não bater em 3 tentativas, a batida entra com a foto e vai para a Conferência de Ponto.
-- O RH abre a Conferência de Ponto, compara as duas fotos e aprova ou recusa.
+- Se o rosto não for o cadastrado, aparece o erro e a batida NÃO entra.
+- Se depois de 3 tentativas não der (ou a câmera não ler o rosto), o RH toca em "RH confirmar", digita o PIN do tablet e a batida entra como confirmada pelo RH.
 
 ## Cuidados
 

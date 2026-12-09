@@ -120,8 +120,8 @@ function pageColaboradoresPonto() {
         <div class="field"><label for="pp_nome">Nome completo</label><input id="pp_nome" type="text" autocomplete="off" /></div>
         <div class="field"><label for="pp_funcao">Função <small>(opcional, como a empresa chama)</small></label><input id="pp_funcao" type="text" maxlength="80" placeholder="Ex.: Auxiliar de produção" /></div>
         <div class="field"><label for="pp_admissao">Admissão <small>(opcional)</small></label><input id="pp_admissao" type="date" /></div>
-        <div class="field"><label for="pp_perfil">Usuário que vai bater o ponto <small>(opcional: dá para criar o acesso depois)</small></label>
-          <select id="pp_perfil"><option value="">Ainda não tem usuário</option>${perfisLivres.map((pf) => `<option value="${pf.id}">${escaparHtml(pf.nome || pf.email || 'Usuário')}</option>`).join('')}</select></div>
+        <div class="field"><label for="pp_perfil">Acesso ao ponto <small>(se a pessoa já tiver um usuário, escolha aqui)</small></label>
+          <select id="pp_perfil"><option value="">Criar o acesso automaticamente</option>${perfisLivres.map((pf) => `<option value="${pf.id}">${escaparHtml(pf.nome || pf.email || 'Usuário')}</option>`).join('')}</select></div>
       </div>
       <div class="grid2 jornada-ponto">
         <div class="field"><label for="pp_entrada">Entrada</label><input id="pp_entrada" type="text" inputmode="numeric" placeholder="08:00" /></div>
@@ -130,11 +130,19 @@ function pageColaboradoresPonto() {
         <div class="field"><label for="pp_almoco_fim">Almoço, fim</label><input id="pp_almoco_fim" type="text" inputmode="numeric" placeholder="Sem almoço" /></div>
         <div class="field"><label for="pp_tolerancia">Tolerância (min)</label><input id="pp_tolerancia" type="number" min="0" max="60" placeholder="0" /></div>
       </div>
-      <p class="small-muted" style="margin:4px 0 8px;">O horário acima vale de segunda a sexta. Domingo é descanso; o sábado, só se tiver horário. Dá para ajustar dia a dia depois, em Jornada de trabalho.</p>
+      <div class="field" style="margin-top:6px;"><label>Dias de folga na semana <small>(o horário acima vale nos outros dias)</small></label>
+        <div class="dias-folga">${[1, 2, 3, 4, 5, 6, 0]
+          .map(
+            (d) =>
+              `<label><input type="checkbox" id="pp_folga_${d}" ${d === 0 || d === 6 ? 'checked' : ''} /> ${DIAS_SEMANA[d]}</label>`
+          )
+          .join('')}</div></div>
+      <p class="small-muted" style="margin:4px 0 8px;">Se a pessoa trabalha no sábado com outro horário (ex.: só de manhã), desmarque a folga do sábado e preencha:</p>
       <div class="grid2 jornada-ponto">
-        <div class="field"><label for="pp_sab_entrada">Sábado, entrada</label><input id="pp_sab_entrada" type="text" inputmode="numeric" placeholder="Não trabalha" /></div>
-        <div class="field"><label for="pp_sab_saida">Sábado, saída</label><input id="pp_sab_saida" type="text" inputmode="numeric" placeholder="Não trabalha" /></div>
+        <div class="field"><label for="pp_sab_entrada">Sábado, entrada</label><input id="pp_sab_entrada" type="text" inputmode="numeric" placeholder="Mesmo horário" /></div>
+        <div class="field"><label for="pp_sab_saida">Sábado, saída</label><input id="pp_sab_saida" type="text" inputmode="numeric" placeholder="Mesmo horário" /></div>
       </div>
+      <p class="small-muted" style="margin:0 0 10px;">Ao cadastrar, o sistema já cria o acesso da pessoa ao ponto. Folgas avulsas (um dia específico) ficam na jornada dela, em Colaboradores.</p>
       <button class="btn btn-primary" onclick="addColaboradorPonto()">Cadastrar</button>
     </div>
     <div class="card">
@@ -175,7 +183,7 @@ function salvarFuncaoPonto(colabId) {
   render();
 }
 
-function addColaboradorPonto() {
+async function addColaboradorPonto() {
   const { plano, limite } = limiteColaboradoresDaEmpresa();
   const ativos = state.colaboradores.filter((c) => !c.inativo).length;
   if (ativos >= limite) {
@@ -213,8 +221,22 @@ function addColaboradorPonto() {
     showToast('Sábado: preencha a entrada e a saída, com a saída depois da entrada (ou deixe os dois em branco).');
     return;
   }
+  // dias de folga da semana (marcados) -> semana com null nesses dias
+  const folga = (d) => !!document.getElementById(`pp_folga_${d}`)?.checked;
+  const base = { entrada, saida, almocoInicio, almocoFim };
+  const semana = {};
+  for (const d of [0, 1, 2, 3, 4, 5, 6]) {
+    if (folga(d)) semana[d] = null;
+    else if (d === 6 && sabEntrada)
+      semana[d] = { entrada: sabEntrada, saida: sabSaida, almocoInicio: '', almocoFim: '' };
+    else semana[d] = { ...base };
+  }
+  if (!Object.values(semana).some(Boolean)) {
+    showToast('A pessoa precisa trabalhar pelo menos um dia: desmarque algum dia de folga.');
+    return;
+  }
   const funcao = valor('pp_funcao').slice(0, 80);
-  state.colaboradores.push({
+  const novo = {
     id: uid(),
     nome,
     funcao,
@@ -230,10 +252,7 @@ function addColaboradorPonto() {
       almocoInicio,
       almocoFim,
       toleranciaMin: Math.min(60, Math.max(0, parseInt(valor('pp_tolerancia'), 10) || 0)),
-      semana: semanaPadrao(
-        { entrada, saida, almocoInicio, almocoFim },
-        sabEntrada ? { entrada: sabEntrada, saida: sabSaida } : null
-      ),
+      semana,
     },
     movimentacoes: [
       {
@@ -245,13 +264,56 @@ function addColaboradorPonto() {
     ],
     historicoVinculos: [],
     ...novoCarimbo(),
-  });
-  showToast(
-    perfilId
-      ? 'Pessoa cadastrada. Ela já pode bater o ponto.'
-      : 'Pessoa cadastrada. Crie o acesso dela para que possa bater o ponto.'
-  );
+  };
+  state.colaboradores.push(novo);
+  if (perfilId) {
+    showToast('Pessoa cadastrada. Ela já pode bater o ponto.');
+    return render();
+  }
+  // Somente ponto: cadastrar a pessoa JÁ cria o acesso dela (login automático). Mostra login e senha uma vez.
   render();
+  const r = await criarAcessoAutomatico(novo);
+  if (r.erro) {
+    showToast(`Pessoa cadastrada, mas o acesso não foi criado: ${r.erro} Tente de novo pelo menu da pessoa.`);
+    return render();
+  }
+  _criarAcessoColabId = novo.id;
+  _resultadoAcessoSemEmail = { colabId: novo.id, login: r.login, senhaProvisoria: r.senhaProvisoria };
+  showToast('Pessoa cadastrada e acesso criado.');
+  render();
+}
+
+// Cria o acesso (sem e-mail) de uma pessoa com um login automático "nome+sobrenome" e 4 números. Usado no cadastro
+// do modo Somente ponto e no cadastro de rostos do tablet. Devolve { perfilId, login, senhaProvisoria } ou { erro }.
+function loginAutomatico(nome) {
+  const partes = String(nome || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]/g, '')
+    .split(/\s+/)
+    .filter(Boolean);
+  const base = (partes[0] || 'pessoa') + (partes.length > 1 ? partes[partes.length - 1] : '');
+  return `${base.slice(0, 20)}${Math.floor(1000 + Math.random() * 9000)}`;
+}
+async function criarAcessoAutomatico(colab) {
+  if (!colab) return { erro: 'Pessoa não encontrada.' };
+  if (colab.perfilId) return { perfilId: colab.perfilId };
+  let ultimoErro = 'Não foi possível criar o acesso.';
+  for (let tentativa = 0; tentativa < 3; tentativa++) {
+    const { data, error } = await sb.functions.invoke('acesso-sem-email', {
+      body: { login: loginAutomatico(colab.nome), nome: colab.nome, papel: 'colaborador' },
+    });
+    if (!error && data && data.perfilId) {
+      colab.perfilId = data.perfilId;
+      registrarAuditoria('colaborador.acesso_automatico', { colaboradorId: colab.id, perfilId: data.perfilId });
+      await salvarEstado();
+      return { perfilId: data.perfilId, login: data.login, senhaProvisoria: data.senhaProvisoria };
+    }
+    ultimoErro = (data && data.error) || ultimoErro;
+    if (!/já está em uso/i.test(ultimoErro)) break; // só tenta outro login se o problema foi login repetido
+  }
+  return { erro: ultimoErro };
 }
 
 // ---------- Painel ----------

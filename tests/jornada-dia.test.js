@@ -96,10 +96,16 @@ test('feriados nacionais: datas fixas, 20 de novembro e a Sexta-feira Santa calc
 });
 
 test('resumo da semana para as listas', () => {
-  assert.equal(run(cli, `resumoSemana(${JSON.stringify(J_SEMANA)})`), 'Seg–Sex 08:00–17:00 · Sáb 08:00–12:00');
+  assert.equal(
+    run(cli, `resumoSemana(${JSON.stringify(J_SEMANA)})`),
+    'Seg–Sex 08:00–17:00 · Sáb 08:00–12:00 · folga Dom'
+  );
   assert.equal(run(cli, `resumoSemana(${JSON.stringify(J_ANTIGA)})`), '08:00–17:00 · almoço 12:00–13:00');
   const alternada = { ...U, semana: { 0: null, 1: U, 2: null, 3: U, 4: null, 5: null, 6: null } };
-  assert.equal(run(cli, `resumoSemana(${JSON.stringify(alternada)})`), 'Seg 08:00–17:00 · Qua 08:00–17:00');
+  assert.equal(
+    run(cli, `resumoSemana(${JSON.stringify(alternada)})`),
+    'Seg 08:00–17:00 · Qua 08:00–17:00 · folga Ter, Qui, Sex, Sáb, Dom'
+  );
   assert.deepEqual(run(cli, `semanaPadrao(${JSON.stringify(U)}, null)`)[6], null);
   assert.deepEqual(run(cli, `semanaPadrao(${JSON.stringify(U)}, { entrada: '08:00', saida: '12:00' })`)[6], SAB);
 });
@@ -350,7 +356,8 @@ test('somente ponto: o cadastro aceita o sábado e recusa sábado pela metade', 
       vm.runInContext(ler(f), ctx, { filename: f });
     const toasts = [];
     Object.assign(ctx, { showToast: (m) => toasts.push(m), render: () => {}, registrarAuditoria: () => {} });
-    ctx.document.getElementById = (id) => (id in campos ? { value: campos[id] } : null);
+    ctx.document.getElementById = (id) =>
+      id in campos ? (typeof campos[id] === 'boolean' ? { checked: campos[id] } : { value: campos[id] }) : null;
     vm.runInContext(
       "Object.assign(state, { empresa: { estado: 'Ativa', faturamento: { plano: 'Essencial' } }, colaboradores: [], configuracoes: {} }); _perfisEmpresa = [];",
       ctx
@@ -366,7 +373,8 @@ test('somente ponto: o cadastro aceita o sábado e recusa sábado pela metade', 
     pp_almoco_inicio: '',
     pp_almoco_fim: '',
     pp_tolerancia: '5',
-    pp_perfil: '',
+    pp_perfil: 'p-carla',
+    pp_folga_0: true,
   };
   const ok = montar({ ...base, pp_sab_entrada: '9', pp_sab_saida: '13:00' });
   vm.runInContext('addColaboradorPonto()', ok.ctx);
@@ -378,7 +386,10 @@ test('somente ponto: o cadastro aceita o sábado e recusa sábado pela metade', 
   vm.runInContext('addColaboradorPonto()', ruim.ctx);
   assert.equal(run(ruim.ctx, 'state.colaboradores.length'), 0);
   assert.match(ruim.toasts.at(-1), /Sábado/);
-  assert.match(vm.runInContext('pageColaboradoresPonto()', ok.ctx), /Seg–Sex 09:00–18:00 · Sáb 09:00–13:00/);
+  assert.match(
+    vm.runInContext('pageColaboradoresPonto()', ok.ctx),
+    /Seg–Sex 09:00–18:00 · Sáb 09:00–13:00 · folga Dom/
+  );
 });
 
 // ---------------- tela de folgas e feriados (js/62) ----------------
@@ -394,7 +405,8 @@ function montarFolgas(campos = {}) {
     confirm: () => reg.confirmar,
     registrarAuditoria: (e, d) => reg.auditoria.push([e, d]),
   });
-  ctx.document.getElementById = (id) => (id in campos ? { value: campos[id] } : null);
+  ctx.document.getElementById = (id) =>
+    id in campos ? (typeof campos[id] === 'boolean' ? { checked: campos[id] } : { value: campos[id] }) : null;
   vm.runInContext(
     `Object.assign(state, { colaboradores: [
       { id: 'c1', nome: 'Ana <b>', perfilId: 'ana' }, { id: 'c2', nome: 'Beto', perfilId: 'beto', inativo: true }, { id: 'c3', nome: 'Sem acesso' } ] });
@@ -488,4 +500,23 @@ test('empresa antiga (documento sem a área) não "muda" a área só por abrir, 
     comDados
   );
   assert.match(ler('js/18-persistence.js'), /falta rodar o SQL 49/);
+});
+
+test('folgas avulsas no cadastro da pessoa: lança, não repete, lista só as dela; colaborador não vê o quadro', () => {
+  const m = montarFolgas({ folp_data_c1: '2026-12-21', folp_motivo_c1: 'Banco de horas' });
+  vm.runInContext("var pontoHabilitado = true; var meuPapelReal = 'rh'; hojeLocalISO = () => '2026-12-09';", m.ctx);
+  vm.runInContext("adicionarFolgaDaPessoa('c1'); adicionarFolgaDaPessoa('c1');", m.ctx);
+  assert.equal(run(m.ctx, 'state.pontoEscala.folgas.length'), 1);
+  assert.match(m.reg.toasts.at(-1), /já tem folga em 21\/12\/2026/);
+  vm.runInContext("state.pontoEscala.folgas.push({ id: 'z', perfilId: 'beto', data: '2026-12-22' })", m.ctx);
+  const html = vm.runInContext('renderFolgasDaPessoa(state.colaboradores[0])', m.ctx);
+  assert.match(html, /21\/12\/2026/);
+  assert.match(html, /Banco de horas/);
+  assert.ok(!/22\/12\/2026/.test(html), 'a folga do Beto não aparece na da Ana');
+  assert.match(html, /Folgas avulsas de Ana &lt;b&gt;/);
+  assert.match(vm.runInContext('renderFolgasDaPessoa(state.colaboradores[2])', m.ctx), /crie o acesso/);
+  vm.runInContext("meuPapelReal = 'colaborador'", m.ctx);
+  assert.equal(vm.runInContext('renderFolgasDaPessoa(state.colaboradores[0])', m.ctx), '');
+  assert.match(ler('js/13-page-colaboradores.js'), /renderFolgasDaPessoa\(p\)/);
+  assert.match(ler('js/13-page-colaboradores.js'), /desmarcado = folga/);
 });
