@@ -5,6 +5,12 @@ de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
 
+## v0.139.1 — Tablet: escolher Entrada, Saída para o almoço, Volta do almoço ou Saída
+
+- Depois de tocar no nome, o tablet mostra as 4 opções: **Entrada**, **Saída para o almoço**, **Volta do almoço** e **Saída**. Depois da escolha, abre a câmera. O resultado mostra a opção ("Saída para o almoço: registrada às 12:03").
+- O servidor confere a ordem pelas batidas de HOJE: com nenhuma ou um número par de batidas, a próxima tem de ser uma entrada (Entrada ou Volta do almoço); com número ímpar, uma saída. Fora da ordem não registra e o tablet explica qual é a próxima, com "Escolher de novo" ou a confirmação do RH (que registra a opção escolhida).
+- No banco continua entrada/saída: nada muda nos cálculos, relatórios e espelho.
+
 ## v0.139.0 — Espelho de ponto do mês para imprimir
 
 - **Conferência de Ponto → "Espelho de ponto do mês"** (Administrador e RH): escolhe o mês (já vem o mês anterior) e "Todos" ou uma pessoa, e clica em **Imprimir** (abre a impressão do navegador) ou **Baixar PDF**.

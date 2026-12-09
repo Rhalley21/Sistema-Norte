@@ -15,6 +15,14 @@
 // =========================================================================
 
 const TABLET_CHAVE = 'norteTabletPonto';
+// As 4 opções de batida (no banco: entrada/saida; o servidor confere a ordem das batidas de hoje).
+const MARCACOES_TABLET = [
+  { id: 'entrada', rotulo: 'Entrada', tipo: 'entrada' },
+  { id: 'saida_almoco', rotulo: 'Saída para o almoço', tipo: 'saida' },
+  { id: 'volta_almoco', rotulo: 'Volta do almoço', tipo: 'entrada' },
+  { id: 'saida', rotulo: 'Saída', tipo: 'saida' },
+];
+const marcacaoTablet = (id) => MARCACOES_TABLET.find((m) => m.id === id) || null;
 const TABLET_TENTATIVAS = 3;
 const TABLET_ESPERA_ROSTO_MS = 25000;
 const FACE_API_BASE = 'vendor/face-api';
@@ -259,6 +267,15 @@ function escolherPessoaTablet(perfilId) {
   const pessoa = pessoasDoTablet().find((p) => p.perfilId === perfilId);
   if (!pessoa) return;
   _tab.pessoa = pessoa;
+  _tab.tela = 'escolher';
+  _tab.marcacao = null;
+  _tab.msg = '';
+  render();
+}
+// Depois do nome, a pessoa escolhe: entrada, saída para o almoço, volta do almoço ou saída. Aí abre a câmera.
+function escolherMarcacaoTablet(id) {
+  if (!marcacaoTablet(id) || !_tab.pessoa) return;
+  _tab.marcacao = id;
   _tab.tela = 'camera';
   _tab.tentativas = 0;
   _tab.ultimaFoto = null;
@@ -300,7 +317,13 @@ async function enviarBatidaTablet({ descritor, foto }) {
   mensagemCameraTablet('Conferindo…');
   _tab.ultimaFoto = foto;
   const { data, error } = await sb.functions.invoke('ponto', {
-    body: { action: 'tablet_bater', perfilId: _tab.pessoa.perfilId, descritor, fotoBase64: foto },
+    body: {
+      action: 'tablet_bater',
+      perfilId: _tab.pessoa.perfilId,
+      marcacao: _tab.marcacao,
+      descritor,
+      fotoBase64: foto,
+    },
   });
   if (error || data?.error) {
     if (data?.codigo === 'sem_rosto') return mensagemCameraTablet('Olhe para a câmera.');
@@ -311,6 +334,11 @@ async function enviarBatidaTablet({ descritor, foto }) {
   }
   if (!data.registrado) {
     if (data.motivo === 'sem_cadastro') return irParaFalhaTablet('sem_cadastro');
+    if (data.motivo === 'fora_de_ordem') {
+      _tab.esperado = data.esperado;
+      _tab.ultimaHoje = data.ultima || null;
+      return irParaFalhaTablet('fora_de_ordem');
+    }
     _tab.tentativas++;
     if (_tab.tentativas >= TABLET_TENTATIVAS) return irParaFalhaTablet('rosto_diferente');
     mensagemCameraTablet(`O rosto não confere. Tente de novo (${_tab.tentativas + 1} de ${TABLET_TENTATIVAS}).`);
@@ -327,6 +355,7 @@ function mostrarResultadoTablet(data) {
     hora: data.registro.registrado_em,
     nome: data.nome || _tab.pessoa.nome,
     confirmadoRh: !!data.confirmadoRh,
+    rotulo: (marcacaoTablet(_tab.marcacao) || {}).rotulo || (data.registro.tipo === 'entrada' ? 'Entrada' : 'Saída'),
   };
   registrarAuditoria(data.confirmadoRh ? 'ponto.tablet_batida_confirmada_rh' : 'ponto.tablet_batida', {
     perfilId: _tab.pessoa.perfilId,
@@ -353,8 +382,10 @@ function irParaFalhaTablet(motivo) {
   render();
 }
 function tentarDeNovoTablet() {
-  const pessoa = _tab.pessoa;
-  if (pessoa) escolherPessoaTablet(pessoa.perfilId);
+  if (_tab.pessoa && _tab.marcacao) escolherMarcacaoTablet(_tab.marcacao);
+}
+function escolherDeNovoTablet() {
+  if (_tab.pessoa) escolherPessoaTablet(_tab.pessoa.perfilId);
 }
 // O RH, presente, confirma a batida (já digitou o PIN do tablet). A batida entra sem a conferência do rosto, marcada
 // como confirmada pelo RH, com a foto do momento quando houver.
@@ -367,6 +398,7 @@ async function confirmarBatidaPeloRh() {
       action: 'tablet_bater',
       perfilId: _tab.pessoa.perfilId,
       confirmadoRh: true,
+      marcacao: _tab.marcacao,
       fotoBase64: _tab.ultimaFoto || null,
     },
   });
@@ -508,6 +540,10 @@ function apagarRostoDoPonto(perfilId) {
   sb.functions.invoke('ponto', { body: { action: 'rosto_apagar', perfilId } }).catch(() => {});
 }
 
+function horaCurtaTablet(iso) {
+  return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+}
+
 // ---------- telas ----------
 function pageTabletPonto() {
   if (!modoTabletAtivo()) return renderAtivarTablet();
@@ -535,6 +571,7 @@ function renderTelaTablet() {
     return `
       <div class="tab-camera">
         <h2>${escaparHtml(t.pessoa?.nome || '')}</h2>
+        ${!cadastro && marcacaoTablet(t.marcacao) ? `<div class="tab-marcacao-escolhida">${escaparHtml(marcacaoTablet(t.marcacao).rotulo)}</div>` : ''}
         ${cadastro ? `<div class="small-muted">Cadastro do rosto · <span id="tab-passos">${t.amostras.length} de ${PASSOS_CADASTRO.length}</span></div>` : ''}
         <div class="tab-video-moldura"><video id="tab-video" playsinline muted autoplay></video><div class="tab-oval" aria-hidden="true"></div></div>
         <div id="tab-msg" class="tab-msg" role="status" aria-live="polite">${escaparHtml(t.msg)}</div>
@@ -547,10 +584,22 @@ function renderTelaTablet() {
     return `
       <div class="tab-resultado ${r.confirmadoRh ? 'tab-resultado-conferir' : ''}" role="status">
         <div class="tab-check" aria-hidden="true">✓</div>
-        <h2>${r.tipo === 'entrada' ? 'Entrada' : 'Saída'} registrada às ${hora}</h2>
+        <h2>${escaparHtml(r.rotulo)}: registrada às ${hora}</h2>
         <p>${escaparHtml(r.nome)}</p>
         ${r.confirmadoRh ? '<p class="small-muted">Confirmada pelo RH.</p>' : ''}
         <button class="btn btn-primary" onclick="voltarListaTablet()">Pronto</button>
+      </div>`;
+  }
+  if (t.tela === 'escolher') {
+    return `
+      <div class="tab-escolher">
+        <h2>${escaparHtml(t.pessoa?.nome || '')}</h2>
+        <p class="small-muted">O que você vai registrar?</p>
+        <div class="tab-marcacoes">${MARCACOES_TABLET.map(
+          (m) =>
+            `<button class="tab-marcacao tab-marcacao-${m.tipo}" onclick="escolherMarcacaoTablet('${m.id}')">${escaparHtml(m.rotulo)}</button>`
+        ).join('')}</div>
+        <button class="btn btn-ghost" onclick="voltarListaTablet()">Voltar</button>
       </div>`;
   }
   if (t.tela === 'falhou') {
@@ -564,6 +613,10 @@ function renderTelaTablet() {
         `${t.pessoa?.nome || 'Esta pessoa'} ainda não tem o rosto cadastrado. A batida NÃO foi registrada.`,
       ],
       nao_leu: ['Não consegui ler o rosto', 'A câmera não conseguiu ver o rosto. A batida NÃO foi registrada.'],
+      fora_de_ordem: [
+        'Marcação fora da ordem',
+        `${t.ultimaHoje ? `A última batida de hoje foi ${t.ultimaHoje.tipo === 'entrada' ? 'uma entrada' : 'uma saída'}, às ${horaCurtaTablet(t.ultimaHoje.registradoEm)}. ` : 'Ainda não tem batida hoje. '}Agora a próxima é ${t.esperado === 'entrada' ? 'uma ENTRADA (Entrada ou Volta do almoço)' : 'uma SAÍDA (Saída para o almoço ou Saída)'}. A batida NÃO foi registrada.`,
+      ],
     }[t.falha] || ['Não registrado', 'A batida não foi registrada.'];
     return `
       <div class="tab-resultado tab-resultado-erro" role="alert">
@@ -571,7 +624,13 @@ function renderTelaTablet() {
         <h2>${escaparHtml(textos[0])}</h2>
         <p>${escaparHtml(textos[1])}</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
-          ${t.falha === 'sem_cadastro' ? '' : '<button class="btn btn-primary" onclick="tentarDeNovoTablet()">Tentar de novo</button>'}
+          ${
+            t.falha === 'fora_de_ordem'
+              ? '<button class="btn btn-primary" onclick="escolherDeNovoTablet()">Escolher de novo</button>'
+              : t.falha === 'sem_cadastro'
+                ? ''
+                : '<button class="btn btn-primary" onclick="tentarDeNovoTablet()">Tentar de novo</button>'
+          }
           <button class="btn btn-ghost" onclick="pedirPinTablet('confirmar')">RH confirmar ${t.falha === 'sem_cadastro' ? 'a batida' : 'entrada/saída'}</button>
           <button class="btn btn-ghost" onclick="voltarListaTablet()">Voltar</button>
         </div>
@@ -666,7 +725,7 @@ function renderAtivarTablet() {
         <h3>Como fica</h3>
         <ol class="tab-passos-lista">
           <li>Primeiro, cadastre o rosto de cada pessoa (no tablet, em "Cadastrar rostos"). Ela aceita o termo na hora.</li>
-          <li>Para bater o ponto, a pessoa toca no nome e olha para a câmera. Entrada ou saída é automático.</li>
+          <li>Para bater o ponto, a pessoa toca no nome, escolhe Entrada, Saída para o almoço, Volta do almoço ou Saída, e olha para a câmera.</li>
           <li>Se o rosto não for o cadastrado, dá erro e a batida não entra. Se não ler de jeito nenhum, o RH toca em "RH confirmar" e digita o PIN.</li>
           <li>Para o ponto valer só no tablet, ligue "Bater ponto só no tablet" em Configurações.</li>
         </ol>

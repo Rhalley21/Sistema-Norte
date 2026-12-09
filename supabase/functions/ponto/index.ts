@@ -251,6 +251,13 @@ function decidirRosto(temCadastro: boolean, distancia: number | null, confirmado
   if (distancia !== null && distancia <= ROSTO_LIMIAR) return { registrar: true, status: 'conferido', motivo: 'rosto_conferido' };
   return { registrar: false, status: 'nao_conferido', motivo: 'rosto_diferente' };
 }
+// As 4 opções do tablet. No banco continua "entrada"/"saida" (o resto do sistema conta assim): saída para o almoço
+// é uma saída e a volta do almoço é uma entrada.
+const MARCACOES_TABLET: Record<string, string> = { entrada: 'entrada', saida_almoco: 'saida', volta_almoco: 'entrada', saida: 'saida' };
+// Pelas batidas de HOJE: nenhuma ou um número par -> a próxima é uma entrada; ímpar -> uma saída.
+function tipoEsperadoHoje(qtdHoje: number): string {
+  return qtdHoje % 2 === 0 ? 'entrada' : 'saida';
+}
 // Cadastro: 3 a 5 amostras válidas e da mesma pessoa entre si.
 function conferirAmostrasCadastro(amostras: unknown): string | null {
   if (!Array.isArray(amostras) || amostras.length < 3 || amostras.length > 5) return 'Envie de 3 a 5 fotos do rosto.';
@@ -579,14 +586,34 @@ serve(async (req: Request) => {
         return jsonResponse({ registrado: false, motivo: decisao.motivo });
       }
 
-      const { data: ultima } = await ponto
-        .from('registros_ponto')
-        .select('tipo')
-        .eq('perfil_id', pessoa.id)
-        .order('registrado_em', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-      const tipo = !ultima || ultima.tipo === 'saida' ? 'entrada' : 'saida';
+      // A pessoa escolhe a marcação (entrada, saída para o almoço, volta do almoço, saída). Tem de bater com a ordem
+      // das batidas de hoje; só o RH, confirmando, registra fora da ordem.
+      const marcacao = typeof body.marcacao === 'string' && body.marcacao in MARCACOES_TABLET ? body.marcacao : null;
+      let tipo: string;
+      if (marcacao) {
+        const hoje = diaLocal(new Date().toISOString());
+        const { data: deHoje } = await ponto
+          .from('registros_ponto')
+          .select('tipo, registrado_em')
+          .eq('perfil_id', pessoa.id)
+          .gte('registrado_em', localParaUtc(hoje, 0, 0).toISOString())
+          .order('registrado_em', { ascending: true });
+        tipo = MARCACOES_TABLET[marcacao];
+        const esperado = tipoEsperadoHoje((deHoje || []).length);
+        if (!confirmadoRh && tipo !== esperado) {
+          const ultimaHoje = (deHoje || [])[(deHoje || []).length - 1];
+          return jsonResponse({ registrado: false, motivo: 'fora_de_ordem', esperado, ultima: ultimaHoje ? { tipo: ultimaHoje.tipo, registradoEm: ultimaHoje.registrado_em } : null });
+        }
+      } else {
+        const { data: ultima } = await ponto
+          .from('registros_ponto')
+          .select('tipo')
+          .eq('perfil_id', pessoa.id)
+          .order('registrado_em', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        tipo = !ultima || ultima.tipo === 'saida' ? 'entrada' : 'saida';
+      }
       let nome: string | null = null;
       if (foto) {
         nome = `${perfil.empresa_id}/${pessoa.id}/${Date.now()}-tablet.${foto.ext}`;

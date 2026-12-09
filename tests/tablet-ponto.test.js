@@ -420,7 +420,7 @@ test('RH confirma com o PIN certo: registra como confirmada pelo RH, com a foto 
   const c = m.reg.chamadas.find((x) => x.action === 'tablet_bater');
   assert.deepEqual([c.perfilId, c.confirmadoRh, c.fotoBase64], ['p-joao', true, 'data:image/jpeg;base64,FOTO']);
   assert.equal(m.run('_tab.tela'), 'resultado');
-  assert.match(m.run('renderTelaTablet()'), /Saída registrada às[\s\S]*Confirmada pelo RH/);
+  assert.match(m.run('renderTelaTablet()'), /Saída: registrada às[\s\S]*Confirmada pelo RH/);
   assert.ok(m.reg.auditoria.some(([e]) => e === 'ponto.tablet_batida_confirmada_rh'));
 });
 
@@ -438,7 +438,7 @@ test('bater: reconheceu de primeira mostra o resultado sem aviso; erro do servid
   m.run("_tab.pessoa = { perfilId: 'p-ana', nome: 'Ana' }; _tab.tela = 'camera';");
   await m.runA(`await enviarBatidaTablet({ descritor: [], foto: 'x' })`);
   const html = m.run('renderTelaTablet()');
-  assert.match(html, /Saída registrada/);
+  assert.match(html, /Saída: registrada/);
   assert.ok(!/Confirmada pelo RH/.test(html));
   const e = montar({ respostas: { tablet_bater: { error: 'Pessoa não encontrada nesta empresa (ou desligada).' } } });
   e.run("_tab.pessoa = { perfilId: 'p-ana', nome: 'Ana' }; _tab.tela = 'camera';");
@@ -617,4 +617,104 @@ test('lista de bater ponto vazia explica o que fazer', () => {
   const m = montar();
   m.run('state.colaboradores = [{ id: "z", nome: "Sem acesso" }]');
   assert.match(m.run('renderNomesTablet()'), /Cadastrar rostos/);
+});
+
+// ---------------- as 4 opções de batida ----------------
+test('servidor: as 4 opções viram entrada/saída e a ordem de hoje decide a próxima', semTs, () => {
+  const ini = SERVIDOR.indexOf('// ---- Rosto (conferência 1:1 no tablet)');
+  const fim = SERVIDOR.indexOf('// ---- fim: rosto');
+  const ctx = vm.createContext({ Math, Number, Array, Infinity });
+  vm.runInContext(nodeModule.stripTypeScriptTypes(SERVIDOR.slice(ini, fim)), ctx);
+  assert.deepEqual(plano(vm.runInContext('MARCACOES_TABLET', ctx)), {
+    entrada: 'entrada',
+    saida_almoco: 'saida',
+    volta_almoco: 'entrada',
+    saida: 'saida',
+  });
+  assert.deepEqual(
+    [0, 1, 2, 3, 4].map((n) => ctx.tipoEsperadoHoje(n)),
+    ['entrada', 'saida', 'entrada', 'saida', 'entrada']
+  );
+  const t = acao('tablet_bater');
+  assert.match(
+    t,
+    /\.gte\('registrado_em', localParaUtc\(hoje, 0, 0\)\.toISOString\(\)\)/,
+    'conta só as batidas de hoje'
+  );
+  assert.match(t, /if \(!confirmadoRh && tipo !== esperado\) \{/, 'fora da ordem só com o RH');
+  assert.ok(t.indexOf('fora_de_ordem') > t.indexOf('if (!decisao.registrar)'), 'primeiro o rosto, depois a ordem');
+});
+
+test('tablet: depois do nome aparecem as 4 opções; a escolhida vai para o servidor e aparece no resultado', async () => {
+  const m = montar({
+    respostas: {
+      tablet_bater: {
+        registrado: true,
+        registro: { tipo: 'saida', registrado_em: '2026-12-09T15:01:00Z' },
+        nome: 'João',
+        rostoStatus: 'conferido',
+      },
+    },
+  });
+  m.run("escolherPessoaTablet('p-joao')");
+  assert.equal(m.run('_tab.tela'), 'escolher');
+  const html = m.run('renderTelaTablet()');
+  for (const r of ['Entrada', 'Saída para o almoço', 'Volta do almoço', 'Saída'])
+    assert.ok(html.includes(`>${r}</button>`), r);
+  m.run("escolherMarcacaoTablet('saida_almoco')");
+  assert.equal(m.run('_tab.tela'), 'camera');
+  assert.match(m.run('renderTelaTablet()'), /Saída para o almoço/);
+  await m.runA(`await enviarBatidaTablet({ descritor: [], foto: 'x' })`);
+  assert.equal(m.reg.chamadas.find((c) => c.action === 'tablet_bater').marcacao, 'saida_almoco');
+  assert.match(m.run('renderTelaTablet()'), /Saída para o almoço: registrada às/);
+  m.run("escolherMarcacaoTablet('inventada')");
+  assert.equal(m.run('_tab.marcacao'), 'saida_almoco', 'opção que não existe é ignorada');
+});
+
+test('tablet: marcação fora da ordem não registra, explica qual é a próxima e deixa escolher de novo', async () => {
+  const m = montar({
+    respostas: {
+      tablet_bater: {
+        registrado: false,
+        motivo: 'fora_de_ordem',
+        esperado: 'saida',
+        ultima: { tipo: 'entrada', registradoEm: '2026-12-09T11:02:00Z' },
+      },
+    },
+  });
+  m.run("escolherPessoaTablet('p-joao'); escolherMarcacaoTablet('volta_almoco');");
+  await m.runA(`await enviarBatidaTablet({ descritor: [], foto: 'x' })`);
+  assert.equal(m.run('_tab.tela'), 'falhou');
+  const html = m.run('renderTelaTablet()');
+  assert.match(html, /Marcação fora da ordem/);
+  assert.match(html, /uma SAÍDA \(Saída para o almoço ou Saída\)/);
+  assert.match(html, /Escolher de novo/);
+  assert.match(html, /RH confirmar/);
+  m.run('escolherDeNovoTablet()');
+  assert.equal(m.run('_tab.tela'), 'escolher');
+});
+
+test('tablet: a confirmação do RH leva a opção escolhida', async () => {
+  const m = montar({
+    respostas: {
+      tablet_bater: {
+        registrado: true,
+        registro: { tipo: 'entrada', registrado_em: '2026-12-09T16:00:00Z' },
+        nome: 'João',
+        confirmadoRh: true,
+      },
+    },
+  });
+  campos(m.ctx, { tab_pin: '2468', tab_pin2: '2468' });
+  await m.runA('await ativarModoTablet()');
+  m.run(
+    "escolherPessoaTablet('p-joao'); escolherMarcacaoTablet('volta_almoco'); _tab.tela = 'falhou'; _tab.falha = 'nao_leu';"
+  );
+  m.run(
+    "pedirPinTablet('confirmar'); digitarPinTablet(2); digitarPinTablet(4); digitarPinTablet(6); digitarPinTablet(8);"
+  );
+  await m.runA('await confirmarPinTablet()');
+  const c = m.reg.chamadas.find((x) => x.action === 'tablet_bater');
+  assert.deepEqual([c.marcacao, c.confirmadoRh], ['volta_almoco', true]);
+  assert.match(m.run('renderTelaTablet()'), /Volta do almoço: registrada às/);
 });
