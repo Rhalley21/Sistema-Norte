@@ -5,6 +5,38 @@ de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
 
+## v0.142.0 — Filiais
+
+- Nova tela **Pessoas → Filiais** (Administrador e RH): cria a filial (nome, cidade), escolhe o **responsável** (uma conta da empresa), define **quem trabalha em cada filial** e, só o Administrador, o **PIN do tablet da filial**.
+- O **responsável da filial** ganha no menu as telas do ponto, só com as pessoas da filial dele: **Tablet de ponto** (tablet da filial, PIN da filial), cadastro de rostos, **Justificativas**, **Motoristas em rota** e **Espelho de ponto** (tela nova, também para o RH).
+- Administrador/RH, ao ativar um tablet, escolhem "Matriz (todas as pessoas)" ou uma filial.
+- Segurança: tabela `filiais` (todos da empresa leem; só Administrador/RH mudam; o responsável tem de ser da mesma empresa), `filiais_pin` (só o servidor lê) e `filial_salvar_rotas` (o responsável grava só as rotas da filial dele). Na função `ponto`, todas as ações do tablet, rostos, justificativas, consolidado e abonos conferem o escopo: o responsável não alcança ninguém de fora da filial (sql/52).
+
+## v0.141.0 — Justificativas lançadas pelo RH
+
+- Nova tela **Pessoas → Justificativas** (Administrador e RH). Ex.: a pessoa avisou que foi ao médico: o RH toca em **"+ Adicionar justificativa"**, pesquisa o nome, escolhe o tipo (atestado, falta, atraso/saída, esqueceu de bater), o dia (e quantos dias), escreve o motivo, anexa a foto do atestado se tiver e responde **"É aceitável?"**: **Sim, aceitar** (abona o dia: não conta falta nem atraso), **Não aceitar**, ou **Decidir depois** (fica pendente).
+- Embaixo, a lista de justificativas com busca pelo nome (a mesma da Conferência de Ponto).
+- Servidor (ação justificativa_lancar_rh): só Administrador/RH, pessoa da mesma empresa, mês fechado bloqueia, grava quem decidiu e marca "Lançada pelo RH".
+
+## v0.140.1 — Botão "Entrar" no celular
+
+- Página inicial (index.html): no celular o botão **Entrar** sumia (duas regras de tela pequena escondiam o link) e só aparecia deitando a tela. Agora fica no topo, ao lado de "Testar grátis", com o texto curto "Entrar".
+
+## v0.140.0 — Motoristas em rota
+
+- O motorista **bate o ponto normalmente** (tablet ou celular). Nova tela **Pessoas → Motoristas em rota** (Administrador e RH): marca quem é motorista e lança o período **em rota** (de/até, com destino). Nesses dias não conta falta e o dia vale as horas da jornada da pessoa; se ele bater o ponto num dia em rota, valem as batidas.
+- Aparece no espelho de ponto ("Em rota: destino") e a folha em papel não cobra esses dias. A mesma regra está no servidor.
+- Período de até 62 dias; não deixa lançar duas rotas que se sobrepõem para a mesma pessoa. Fica na área de folgas e feriados (só Administrador e RH gravam): sem SQL novo para isso.
+
+## v0.139.2 — PIN do tablet é da empresa; espelho de ponto sem folha vazia
+
+- **Espelho de ponto**: o mês já vem no mês ATUAL (antes vinha o mês anterior, que numa empresa começando o ponto não tem batida nenhuma e saía tudo em branco). Se o mês escolhido não tiver nenhuma batida das pessoas escolhidas, o sistema avisa antes de gerar.
+- **Servidor**: a busca das batidas do período (usada pelo espelho e pelo consolidado) agora traz TODAS, em partes de 1.000 (antes, numa empresa grande, o banco devolvia só as primeiras 1.000 do mês).
+
+- O PIN do tablet passa a ser **um por empresa**, guardado no servidor (só o resumo PBKDF2 com sal; sql/51). **Só o Administrador** cria e troca, em Configurações (ou na primeira ativação do tablet). Todos os tablets da empresa usam o mesmo PIN; o aparelho guarda só que está ativado.
+- PIN de 4 a 8 números, sem repetidos (1111) nem sequências (1234). 5 PINs errados seguidos bloqueiam por 5 minutos.
+- O servidor confere o PIN para ativar, sair do modo tablet, abrir o cadastro de rostos e na confirmação do RH (a batida "confirmada pelo RH" só entra com o PIN certo).
+
 ## v0.139.1 — Tablet: escolher Entrada, Saída para o almoço, Volta do almoço ou Saída
 
 - Depois de tocar no nome, o tablet mostra as 4 opções: **Entrada**, **Saída para o almoço**, **Volta do almoço** e **Saída**. Depois da escolha, abre a câmera. O resultado mostra a opção ("Saída para o almoço: registrada às 12:03").

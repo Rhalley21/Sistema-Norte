@@ -61,6 +61,7 @@ function montar() {
     showToast: (m) => reg.toasts.push(m),
     registrarAuditoria: (e, d) => reg.auditoria.push([e, d]),
     garantirJsPDF: async () => {},
+    confirm: () => true, // mês sem batidas: confirma gerar (o teste próprio troca)
     hexParaRgb: () => [9, 38, 70],
   });
   ctx.window.open = (url) => (reg.abertas.push(url), reg.bloquearJanela ? null : {});
@@ -180,7 +181,7 @@ test('cartão na Conferência de Ponto: mês anterior já escolhido, todas as pe
   const m = montar();
   m.run("hojeLocalISO = () => '2026-12-09'");
   const html = m.run('renderCardEspelhoPonto()');
-  assert.match(html, /id="esp_mes" type="month" value="2026-11"/);
+  assert.match(html, /id="esp_mes" type="month" value="2026-12"/, 'já vem no mês atual');
   assert.match(html, /Todos \(2\)/);
   assert.match(html, /Ana &lt;b&gt;/);
   assert.ok(!/Desligado|Sem acesso/.test(html));
@@ -262,4 +263,39 @@ test('erros: mês vazio, falha do servidor (não gera PDF)', async () => {
   await m.runA("await gerarEspelhoPonto('imprimir')");
   assert.match(m.reg.toasts.at(-1), /Não foi possível carregar/);
   assert.equal(m.reg.autoPrint, 0);
+});
+
+test('mês sem nenhuma batida: avisa antes; se cancelar, não gera; se confirmar, gera em branco', async () => {
+  const m = montar();
+  servidor(m, []);
+  campos(m, '2026-11', 'todos');
+  const perguntas = [];
+  m.ctx.confirm = (t) => (perguntas.push(t), false);
+  await m.runA("await gerarEspelhoPonto('imprimir')");
+  assert.match(perguntas[0], /nenhuma batida em Novembro\/2026/);
+  assert.equal(m.reg.autoPrint, 0, 'cancelou: não gerou');
+  m.ctx.confirm = () => true;
+  await m.runA("await gerarEspelhoPonto('imprimir')");
+  assert.equal(m.reg.autoPrint, 1);
+  // com batida, não pergunta nada
+  n = {};
+  const c = montar();
+  servidor(
+    c,
+    ['08:00', '12:00'].map((h) => bat('2026-11-10', h))
+  );
+  campos(c, '2026-11', 'todos');
+  let perguntou = false;
+  c.ctx.confirm = () => ((perguntou = true), true);
+  await c.runA("await gerarEspelhoPonto('imprimir')");
+  assert.equal(perguntou, false);
+});
+
+test('servidor: as batidas do período vêm TODAS, em partes de 1.000', () => {
+  const s = ler('supabase/functions/ponto/index.ts');
+  const i = s.indexOf("if (action === 'semana') {");
+  const trecho = s.slice(i, s.indexOf("if (action === 'conferencia')", i));
+  assert.match(trecho, /for \(let de = 0; ; de \+= 1000\)/);
+  assert.match(trecho, /\.range\(de, de \+ 999\)/);
+  assert.match(trecho, /if \(!parte \|\| parte\.length < 1000/);
 });

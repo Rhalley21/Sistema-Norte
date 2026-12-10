@@ -37,11 +37,43 @@ const STEPS_BASE = [
     apenasSePontoHabilitado: true,
   }, // feriados da empresa e folga por pessoa: nesses dias não conta atraso (js/62)
   {
+    id: 'filiais',
+    label: 'Filiais',
+    group: 'Pessoas',
+    papeis: ['owner', 'rh'],
+    apenasSePontoHabilitado: true,
+  }, // filiais com responsável e PIN do tablet (js/67)
+  {
+    id: 'espelho_ponto',
+    label: 'Espelho de ponto',
+    group: 'Pessoas',
+    papeis: ['owner', 'rh'],
+    apenasSePontoHabilitado: true,
+    tambemResponsavelFilial: true,
+  }, // espelho do mês para imprimir (js/64); o responsável vê só a filial
+  {
+    id: 'justificativas_ponto',
+    label: 'Justificativas',
+    group: 'Pessoas',
+    papeis: ['owner', 'rh'],
+    apenasSePontoHabilitado: true,
+    tambemResponsavelFilial: true,
+  }, // o RH lança a justificativa de quem avisou e decide se aceita (js/66)
+  {
+    id: 'em_rota',
+    label: 'Motoristas em rota',
+    group: 'Pessoas',
+    papeis: ['owner', 'rh'],
+    apenasSePontoHabilitado: true,
+    tambemResponsavelFilial: true,
+  }, // o RH marca o motorista em rota: sem falta, vale a jornada do dia (js/65)
+  {
     id: 'tablet_ponto',
     label: 'Tablet de ponto',
     group: 'Pessoas',
     papeis: ['owner', 'rh'],
     apenasSePontoHabilitado: true,
+    tambemResponsavelFilial: true,
   }, // tablet na entrada: toca no nome e o rosto é conferido (js/63)
   { id: 'rs', label: 'R&S — Recrutamento', group: 'Pessoas', papeis: ['owner', 'rh'] }, // cadastro de pessoas: guarda os dados e leva a pessoa para um processo seletivo
   { id: 'rs_processo', label: 'R&S — Processo seletivo', group: 'Pessoas', papeis: ['owner', 'rh', 'lider'] }, // as vagas, as etapas e o funil de cada vaga
@@ -80,6 +112,8 @@ function stepsVisiveis() {
     if (somentePonto && !rotaPermitidaSomentePonto(s.id)) return false; // empresa só com o ponto (js/60)
     if (!s.papeis) return true;
     if (s.papeis.includes(meuPapelReal)) return true;
+    // Responsável de filial (js/67): as telas do ponto da filial dele
+    if (s.tambemResponsavelFilial && typeof souResponsavelFilial === 'function' && souResponsavelFilial()) return true;
     // RNF002 — exceções configuráveis pelo Administrador
     if (s.id === 'desenho' && meuPapelReal === 'lider' && perm.gestorPublicaDesenho) return true;
     if (s.id === 'cargos' && meuPapelReal === 'lider' && perm.gestorPublicaDesenho) return true;
@@ -119,6 +153,14 @@ function stepUnlocked(id) {
     case 'conferencia_ponto':
       return true;
     case 'folgas_ponto':
+      return true;
+    case 'filiais':
+      return true;
+    case 'espelho_ponto':
+      return true;
+    case 'justificativas_ponto':
+      return true;
+    case 'em_rota':
       return true;
     case 'tablet_ponto':
       return true;

@@ -56,7 +56,7 @@ const PAYLOAD_A = {
   rs: { candidatos: [{ id: 'cand1', nome: 'Candidata' }] },
 };
 
-async function criarBancoReal({ com45, com46, com47, com48, com49, com50 }) {
+async function criarBancoReal({ com45, com46, com47, com48, com49, com50, com51, com52 }) {
   const { PGlite } = await import('@electric-sql/pglite');
   const db = new PGlite();
   await db.exec(`
@@ -82,6 +82,8 @@ async function criarBancoReal({ com45, com46, com47, com48, com49, com50 }) {
     ...(com48 ? ['48'] : []),
     ...(com49 ? ['49'] : []),
     ...(com50 ? ['22', '50'] : []),
+    ...(com51 ? ['51'] : []),
+    ...(com52 ? ['52'] : []),
   ];
   // o sql/22 usa gen_random_bytes (pgcrypto, que o Supabase já tem); no banco de teste, uma versão equivalente
   if (com50)

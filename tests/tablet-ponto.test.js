@@ -108,8 +108,12 @@ const acao = (nome) => {
   return SERVIDOR.slice(ini, prox > 0 ? prox : undefined);
 };
 
-test('servidor: só Administrador/RH usam o tablet, cadastram, apagam e conferem rostos', () => {
-  assert.match(SERVIDOR, /const ehGestorPonto = perfil\.papel === 'owner' \|\| perfil\.papel === 'rh';/);
+test('servidor: o tablet, os rostos e a conferência exigem Administrador, RH ou responsável de filial (escopoPonto)', () => {
+  assert.match(
+    SERVIDOR,
+    /if \(perfil\.papel === 'owner' \|\| perfil\.papel === 'rh'\) return \(_escopo = \{ tudo: true/
+  );
+  assert.match(SERVIDOR, /\.eq\('responsavel_perfil_id', perfil\.id\)\s*\.eq\('ativa', true\)/);
   for (const a of [
     'tablet_bater',
     'rosto_cadastrar',
@@ -118,7 +122,8 @@ test('servidor: só Administrador/RH usam o tablet, cadastram, apagam e conferem
     'rosto_pendentes',
     'rosto_decidir',
   ])
-    assert.match(acao(a), /^if \(action === '\w+'\) \{\s*if \(!ehGestorPonto\) return jsonResponse\(/, a);
+    assert.match(acao(a), /const esc = await escopoPonto\(\);\s*if \(!esc\) return jsonResponse\(/, a);
+  assert.ok(!/ehGestorPonto/.test(SERVIDOR));
 });
 
 test('servidor: a pessoa tem de ser da MESMA empresa e estar ativa; o rosto é comparado no servidor', () => {
@@ -298,46 +303,120 @@ function montar({ papel = 'owner', ponto = true, respostas = {}, guardado = null
 const campos = (ctx, valores) =>
   (ctx.document.getElementById = (id) => (id in valores ? { value: valores[id] } : null));
 
-test('modo tablet: só com o PIN de 4 a 6 números repetido igual; fica preso à empresa e ao papel', async () => {
+// Servidor de PIN de mentira: guarda o PIN da empresa, confere e devolve os mesmos erros do servidor.
+function servidorPin(m, pinInicial = null) {
+  const st = { pin: pinInicial, conferencias: 0 };
+  const r = m.ctx.sb.functions.invoke;
+  m.ctx.sb.functions.invoke = async (nome, arg) => {
+    const b = arg.body;
+    if (b.action === 'tablet_pin_status') return { data: { temPin: !!st.pin } };
+    if (b.action === 'tablet_pin_definir') {
+      m.reg.chamadas.push(b);
+      if (m.run('meuPapelReal') !== 'owner')
+        return { data: { error: 'Só o Administrador da empresa cria ou troca o PIN do tablet.' } };
+      st.pin = b.pin;
+      return { data: { ok: true } };
+    }
+    if (b.action === 'tablet_pin_conferir') {
+      st.conferencias++;
+      return {
+        data: b.pin === st.pin ? { ok: true } : { error: 'PIN errado. Restam 4 tentativas.', codigo: 'pin_errado' },
+      };
+    }
+    if (b.action === 'tablet_bater' && b.confirmadoRh && b.pin !== st.pin) {
+      m.reg.chamadas.push(b);
+      return { data: { error: 'PIN errado. Restam 4 tentativas.', codigo: 'pin_errado' } };
+    }
+    return r(nome, arg);
+  };
+  return st;
+}
+
+test('PIN da empresa: o Administrador cria na primeira ativação; depois qualquer tablet ativa com o MESMO PIN', async () => {
   const m = montar();
-  assert.equal(m.run('modoTabletAtivo()'), false);
-  assert.match(m.run('pageTabletPonto()'), /Ativar modo tablet/);
-  for (const [a, b, erro] of [
-    ['12', '12', /4 a 6 números/],
-    ['1234', '1235', /não são iguais/],
-    ['12a4', '12a4', /4 a 6/],
-  ]) {
-    campos(m.ctx, { tab_pin: a, tab_pin2: b });
-    await m.runA('await ativarModoTablet()');
-    assert.match(m.reg.toasts.at(-1), erro);
-  }
-  campos(m.ctx, { tab_pin: '4321', tab_pin2: '4321' });
+  const st = servidorPin(m);
+  await m.runA('await carregarPinStatusTablet()');
+  assert.match(m.run('pageTabletPonto()'), /Criar PIN e ativar/);
+  campos(m.ctx, { tab_pin: '4826', tab_pin2: '4827' });
   await m.runA('await ativarModoTablet()');
+  assert.match(m.reg.toasts.at(-1), /não são iguais/);
+  campos(m.ctx, { tab_pin: '4826', tab_pin2: '4826' });
+  await m.runA('await ativarModoTablet()');
+  assert.equal(st.pin, '4826');
   assert.equal(m.run('modoTabletAtivo()'), true);
-  assert.equal(m.run('state.route'), 'tablet_ponto');
-  assert.ok(!m.loja.norteTabletPonto.includes('4321'), 'o PIN não fica gravado em texto');
-  // outro papel ou outra empresa no mesmo aparelho: não fica preso
-  assert.equal(montar({ papel: 'colaborador', guardado: m.loja.norteTabletPonto }).run('modoTabletAtivo()'), false);
-  assert.equal(montar({ ponto: false, guardado: m.loja.norteTabletPonto }).run('modoTabletAtivo()'), false);
-  const outra = montar({ guardado: m.loja.norteTabletPonto });
-  outra.run("empresaIdAtual = 'emp-2'");
-  assert.equal(outra.run('modoTabletAtivo()'), false);
+  assert.ok(!JSON.stringify(m.loja).includes('4826'), 'o PIN não fica no aparelho');
+  const outro = montar();
+  servidorPin(outro, '4826');
+  await outro.runA('await carregarPinStatusTablet()');
+  const html = outro.run('pageTabletPonto()');
+  assert.match(html, /PIN do tablet/);
+  assert.ok(!/Repita o PIN/.test(html));
+  campos(outro.ctx, { tab_pin: '1111' });
+  await outro.runA('await ativarModoTablet()');
+  assert.match(outro.reg.toasts.at(-1), /PIN errado/);
+  assert.equal(outro.run('modoTabletAtivo()'), false);
+  campos(outro.ctx, { tab_pin: '4826' });
+  await outro.runA('await ativarModoTablet()');
+  assert.equal(outro.run('modoTabletAtivo()'), true);
 });
 
-test('sair do modo tablet e cadastrar rostos pedem o PIN certo', async () => {
+test('PIN da empresa: o RH não cria PIN; ativação fica presa à empresa e ao papel', async () => {
+  const rh = montar({ papel: 'rh' });
+  servidorPin(rh);
+  await rh.runA('await carregarPinStatusTablet()');
+  assert.match(rh.run('pageTabletPonto()'), /O Administrador da empresa precisa criar o PIN/);
+  campos(rh.ctx, { tab_pin: '4826', tab_pin2: '4826' });
+  await rh.runA('await ativarModoTablet()');
+  assert.equal(rh.run('modoTabletAtivo()'), false);
+  assert.equal(rh.run('renderPinTabletConfig()'), '', 'RH não vê o PIN em Configurações');
+  const guardado = JSON.stringify({ empresaId: 'emp-1', ativo: true });
+  assert.equal(montar({ papel: 'colaborador', guardado }).run('modoTabletAtivo()'), false);
+  assert.equal(montar({ ponto: false, guardado }).run('modoTabletAtivo()'), false);
+  const outra = montar({ guardado });
+  outra.run("empresaIdAtual = 'emp-2'");
+  assert.equal(outra.run('modoTabletAtivo()'), false);
+  assert.equal(montar({ guardado }).run('modoTabletAtivo()'), true);
+});
+
+test('Configurações: o Administrador cria ou troca o PIN da empresa', async () => {
   const m = montar();
-  campos(m.ctx, { tab_pin: '2580', tab_pin2: '2580' });
-  await m.runA('await ativarModoTablet()');
+  const st = servidorPin(m, '4826');
+  await m.runA('await carregarPinEmpresaStatus()');
+  assert.match(m.run('renderPinTabletConfig()'), /Trocar PIN/);
+  campos(m.ctx, { cfg_pin_tablet: '7391', cfg_pin_tablet2: '7391' });
+  await m.runA('await salvarPinTabletConfig()');
+  assert.equal(st.pin, '7391');
+  assert.match(m.reg.toasts.at(-1), /todos os tablets/);
+  assert.match(ler('js/22-page-configuracoes.js'), /renderPinTabletConfig\(\)/);
+});
+
+test('sair do modo tablet e cadastrar rostos conferem o PIN da empresa no servidor', async () => {
+  const m = montar({
+    guardado: JSON.stringify({ empresaId: 'emp-1', ativo: true }),
+    respostas: { rosto_lista: { rostos: [] } },
+  });
+  const st = servidorPin(m, '2580');
   m.run("pedirPinTablet('sair'); digitarPinTablet(1); digitarPinTablet(1); digitarPinTablet(1); digitarPinTablet(1);");
   await m.runA('await confirmarPinTablet()');
-  assert.equal(m.run('_tab.msg'), 'PIN errado.');
+  assert.match(m.run('_tab.msg'), /PIN errado/);
   assert.equal(m.run('modoTabletAtivo()'), true);
   m.run(
     "digitarPinTablet(2); digitarPinTablet(5); digitarPinTablet(8); digitarPinTablet(9); digitarPinTablet('apagar'); digitarPinTablet(0);"
   );
   await m.runA('await confirmarPinTablet()');
   assert.equal(m.run('modoTabletAtivo()'), false);
+  assert.equal(st.conferencias, 2);
   assert.ok(m.reg.auditoria.some(([e]) => e === 'ponto.tablet_desativado'));
+  const c = montar({
+    guardado: JSON.stringify({ empresaId: 'emp-1', ativo: true }),
+    respostas: { rosto_lista: { rostos: [] } },
+  });
+  servidorPin(c, '2580');
+  c.run(
+    "pedirPinTablet('cadastro'); digitarPinTablet(2); digitarPinTablet(5); digitarPinTablet(8); digitarPinTablet(0);"
+  );
+  await c.runA('await confirmarPinTablet()');
+  assert.equal(c.run('_tab.tela'), 'cadastro_lista');
 });
 
 test('lista de nomes: só pessoas ativas com acesso, busca sem acento, nomes escapados', () => {
@@ -389,8 +468,9 @@ test('sem rosto cadastrado: não registra e oferece só a confirmação do RH', 
   assert.ok(!/Tentar de novo/.test(html));
 });
 
-test('RH confirma com o PIN certo: registra como confirmada pelo RH, com a foto do momento; PIN errado não registra', async () => {
+test('RH confirma com o PIN da empresa: o PIN vai junto e o servidor confere; PIN errado não registra', async () => {
   const m = montar({
+    guardado: JSON.stringify({ empresaId: 'emp-1', ativo: true }),
     respostas: {
       tablet_bater: (b) =>
         b.confirmadoRh
@@ -403,8 +483,7 @@ test('RH confirma com o PIN certo: registra como confirmada pelo RH, com a foto 
           : { registrado: false, motivo: 'rosto_diferente' },
     },
   });
-  campos(m.ctx, { tab_pin: '1357', tab_pin2: '1357' });
-  await m.runA('await ativarModoTablet()');
+  servidorPin(m, '1357');
   m.run(
     "_tab.pessoa = { perfilId: 'p-joao', nome: 'João' }; _tab.ultimaFoto = 'data:image/jpeg;base64,FOTO'; _tab.tela = 'falhou'; _tab.falha = 'nao_leu';"
   );
@@ -414,11 +493,15 @@ test('RH confirma com o PIN certo: registra como confirmada pelo RH, com a foto 
   );
   assert.match(m.run('renderTelaTablet()'), /RH: confirmar a batida de João/);
   await m.runA('await confirmarPinTablet()');
-  assert.equal(m.reg.chamadas.filter((c) => c.action === 'tablet_bater').length, 0, 'PIN errado: nada registrado');
-  m.run('_tab.pin = ""; digitarPinTablet(1); digitarPinTablet(3); digitarPinTablet(5); digitarPinTablet(7);');
+  assert.equal(m.run('_tab.tela'), 'pin', 'PIN errado: continua no PIN');
+  assert.match(m.run('_tab.msg'), /PIN errado/);
+  m.run('digitarPinTablet(1); digitarPinTablet(3); digitarPinTablet(5); digitarPinTablet(7);');
   await m.runA('await confirmarPinTablet()');
-  const c = m.reg.chamadas.find((x) => x.action === 'tablet_bater');
-  assert.deepEqual([c.perfilId, c.confirmadoRh, c.fotoBase64], ['p-joao', true, 'data:image/jpeg;base64,FOTO']);
+  const c = m.reg.chamadas.filter((x) => x.action === 'tablet_bater').at(-1);
+  assert.deepEqual(
+    [c.perfilId, c.confirmadoRh, c.pin, c.fotoBase64],
+    ['p-joao', true, '1357', 'data:image/jpeg;base64,FOTO']
+  );
   assert.equal(m.run('_tab.tela'), 'resultado');
   assert.match(m.run('renderTelaTablet()'), /Saída: registrada às[\s\S]*Confirmada pelo RH/);
   assert.ok(m.reg.auditoria.some(([e]) => e === 'ponto.tablet_batida_confirmada_rh'));
@@ -705,8 +788,7 @@ test('tablet: a confirmação do RH leva a opção escolhida', async () => {
       },
     },
   });
-  campos(m.ctx, { tab_pin: '2468', tab_pin2: '2468' });
-  await m.runA('await ativarModoTablet()');
+  servidorPin(m, '2468');
   m.run(
     "escolherPessoaTablet('p-joao'); escolherMarcacaoTablet('volta_almoco'); _tab.tela = 'falhou'; _tab.falha = 'nao_leu';"
   );
@@ -717,4 +799,94 @@ test('tablet: a confirmação do RH leva a opção escolhida', async () => {
   const c = m.reg.chamadas.find((x) => x.action === 'tablet_bater');
   assert.deepEqual([c.marcacao, c.confirmadoRh], ['volta_almoco', true]);
   assert.match(m.run('renderTelaTablet()'), /Volta do almoço: registrada às/);
+});
+
+// ---------------- PIN da empresa no servidor ----------------
+test('servidor: PIN de 4 a 8 números, sem repetidos nem sequência; guardado como PBKDF2 com sal', semTs, async () => {
+  const ini = SERVIDOR.indexOf('// ---- Rosto (conferência 1:1 no tablet)');
+  const fim = SERVIDOR.indexOf('// ---- fim: rosto');
+  const ctx = vm.createContext({
+    Math,
+    Number,
+    Array,
+    Infinity,
+    crypto: require('crypto').webcrypto,
+    TextEncoder,
+    Uint8Array,
+  });
+  vm.runInContext(nodeModule.stripTypeScriptTypes(SERVIDOR.slice(ini, fim)), ctx);
+  for (const ruim of ['123', '123456789', '12a4', '1111', '000000', '1234', '4321', '345678', 4826])
+    assert.ok(ctx.problemaNoPinTablet(ruim), String(ruim));
+  for (const bom of ['4826', '1357', '90210', '13572468']) assert.equal(ctx.problemaNoPinTablet(bom), null, bom);
+  const a = await ctx.resumoDoPin('4826', 'sal-1');
+  assert.match(a, /^[0-9a-f]{64}$/);
+  assert.equal(await ctx.resumoDoPin('4826', 'sal-1'), a);
+  assert.notEqual(await ctx.resumoDoPin('4826', 'sal-2'), a, 'o sal muda o resumo');
+  assert.notEqual(await ctx.resumoDoPin('4827', 'sal-1'), a);
+  assert.equal(ctx.iguaisSemPressa(a, a), true);
+  assert.equal(ctx.iguaisSemPressa(a, a.slice(0, 63) + (a.endsWith('0') ? '1' : '0')), false);
+  assert.equal(ctx.iguaisSemPressa(a, a.slice(0, 10)), false);
+});
+
+test('servidor: só o Administrador cria o PIN; conferir conta os erros e bloqueia; o RH confirmar exige o PIN', () => {
+  assert.match(acao('tablet_pin_definir'), /if \(perfil\.papel !== 'owner'\)\s*return jsonResponse\(/);
+  assert.match(acao('tablet_pin_definir'), /const salt = crypto\.randomUUID\(\);/);
+  assert.match(acao('tablet_pin_conferir'), /const esc = await escopoPonto\(\);\s*if \(!esc\) return jsonResponse\(/);
+  assert.match(SERVIDOR, /const bloquear = falhas >= PIN_TENTATIVAS;/);
+  assert.match(SERVIDOR, /Date\.parse\(linha\.bloqueadoAte\) > Date\.now\(\)/);
+  assert.match(
+    acao('tablet_bater'),
+    /if \(confirmadoRh\) \{[\s\S]{0,300}const erroPin = await conferirPinTablet\(body\.pin, filialPin\);[^\n]*\n\s*if \(erroPin\) return erroPin;/
+  );
+  const status = acao('tablet_pin_status');
+  assert.ok(!/hash|salt/.test(status.replace('temPin: !!linha.hash', '')), 'o resumo do PIN nunca sai do servidor');
+});
+
+test('banco principal: o SQL 51 cria as colunas do PIN (só o servidor lê) e pode rodar de novo', async () => {
+  const b = await criarBancoReal({ com45: true, com50: true, com51: true });
+  await b.db.exec(ler('sql/51-ponto-pin-tablet.sql'));
+  const cols = (
+    await b.ver(
+      "select column_name from information_schema.columns where table_name = 'empresa_ponto_seguranca' and column_name like 'pin_tablet%' order by 1"
+    )
+  ).map((r) => r.column_name);
+  assert.deepEqual(cols, [
+    'pin_tablet_bloqueado_ate',
+    'pin_tablet_definido_em',
+    'pin_tablet_definido_por',
+    'pin_tablet_falhas',
+    'pin_tablet_hash',
+    'pin_tablet_salt',
+  ]);
+  await b.db.exec(`insert into empresa_ponto_seguranca (empresa_id) values ('${ID.empresaA}')`);
+  assert.equal(
+    (await b.ver(`select pin_tablet_falhas from empresa_ponto_seguranca where empresa_id = '${ID.empresaA}'`))[0]
+      .pin_tablet_falhas,
+    0
+  );
+  await b.dentro(async () => {
+    const r = await b.como(ID.ownerA).q('select pin_tablet_hash from empresa_ponto_seguranca');
+    assert.equal(r.rows.length, 0, 'nem o Administrador lê o resumo pelo navegador');
+  });
+});
+
+test('tablet antigo (PIN guardado no aparelho): enquanto a empresa não tem PIN, o PIN antigo ainda sai do modo tablet', async () => {
+  const hash = require('crypto').createHash('sha256').update('emp-1:2580').digest('hex');
+  const m = montar({ guardado: JSON.stringify({ empresaId: 'emp-1', pinHash: hash }) });
+  m.ctx.sb.functions.invoke = async () => ({
+    data: { error: 'O Administrador ainda não criou o PIN do tablet.', codigo: 'sem_pin' },
+  });
+  assert.equal(m.run('modoTabletAtivo()'), true);
+  m.run("pedirPinTablet('sair'); digitarPinTablet(1); digitarPinTablet(2); digitarPinTablet(1); digitarPinTablet(2);");
+  await m.runA('await confirmarPinTablet()');
+  assert.equal(m.run('modoTabletAtivo()'), true, 'PIN antigo errado: continua');
+  m.run('digitarPinTablet(2); digitarPinTablet(5); digitarPinTablet(8); digitarPinTablet(0);');
+  await m.runA('await confirmarPinTablet()');
+  assert.equal(m.run('modoTabletAtivo()'), false);
+  // empresa COM PIN: o PIN antigo não vale mais
+  const n2 = montar({ guardado: JSON.stringify({ empresaId: 'emp-1', pinHash: hash }) });
+  servidorPin(n2, '7391');
+  n2.run("pedirPinTablet('sair'); digitarPinTablet(2); digitarPinTablet(5); digitarPinTablet(8); digitarPinTablet(0);");
+  await n2.runA('await confirmarPinTablet()');
+  assert.equal(n2.run('modoTabletAtivo()'), true);
 });

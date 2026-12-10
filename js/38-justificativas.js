@@ -398,6 +398,23 @@ async function decidirJustificativa(id, aprovar) {
   await carregarJustificativasPendentes();
 }
 
+// Busca por nome (tela Justificativas, js/66): filtra a lista sem ir ao servidor.
+function justificativasFiltradasPorNome() {
+  const busca = typeof _justifBuscaNome === 'string' ? _justifBuscaNome : '';
+  const b = busca
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+  if (!b) return _justifPendentes;
+  return _justifPendentes.filter((j) =>
+    String(j.nome || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .includes(b)
+  );
+}
 function renderSecaoAprovacaoJustificativas() {
   if (!_justifPendJaCarregou) {
     _justifPendJaCarregou = true;
@@ -417,10 +434,10 @@ function renderSecaoAprovacaoJustificativas() {
       ${
         _justifPendCarregando
           ? '<div class="empty">Carregando…</div>'
-          : !_justifPendentes.length
+          : !justificativasFiltradasPorNome().length
             ? '<div class="empty">Nenhuma justificativa nesse filtro.</div>'
             : `<table><thead><tr><th>Colaborador</th><th>Tipo</th><th>Data</th><th>Motivo</th><th>Atestado</th><th></th></tr></thead><tbody>
-              ${_justifPendentes
+              ${justificativasFiltradasPorNome()
                 .map(
                   (j) => `<tr style="${j.escalonado ? 'background:var(--iniciar-soft);' : ''}">
                 <td><b>${escaparHtml(j.nome)}</b>${j.escalonado && j.status === 'pendente' ? `<br><span class="pill pill-iniciar" style="font-size:10px;">⚠ Atrasado (${j.diasPendente}d) — escalonado</span>` : ''}</td>

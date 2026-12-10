@@ -1203,7 +1203,7 @@
           margin-bottom: 90px;
         }
         .links a.ghost {
-          display: none;
+          padding: 9px 12px; /* "Entrar" continua no topo do celular, só menor */
         }
         .tgc {
           padding: 24px 20px;
@@ -1295,7 +1295,11 @@
         }
       }
       @media (max-width: 600px) {
-        .links a:not(.btn) {
+        /* no celular somem os atalhos da página, mas o "Entrar" fica (antes sumia junto e só aparecia deitando a tela) */
+        .links a:not(.btn):not(.entrar) {
+          display: none;
+        }
+        .links .so-tela-grande {
           display: none;
         }
         form {
@@ -1362,7 +1366,10 @@
         <a href="#como">Como funciona</a>
         <a href="#planos">Planos</a>
         <a href="#faq">Dúvidas</a>
-        <a class="ghost" href="app.html">Já sou cliente · Entrar</a>
+        <a class="ghost entrar" href="app.html">
+          <span class="so-tela-grande">Já sou cliente ·</span>
+          Entrar
+        </a>
         <a class="btn" href="#teste-gratis" data-cta-teste>Testar grátis</a>
       </div>
     </nav>

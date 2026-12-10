@@ -10,6 +10,7 @@ function escalaPonto() {
   if (!state.pontoEscala || typeof state.pontoEscala !== 'object') state.pontoEscala = { feriados: [], folgas: [] };
   state.pontoEscala.feriados = state.pontoEscala.feriados || [];
   state.pontoEscala.folgas = state.pontoEscala.folgas || [];
+  state.pontoEscala.rotas = state.pontoEscala.rotas || []; // motoristas em rota (js/65)
   return state.pontoEscala;
 }
 const dataValidaISO = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || '') && !Number.isNaN(Date.parse(`${d}T12:00:00Z`));

@@ -23,7 +23,33 @@ function diaDaSemanaISO(diaISO) {
 }
 
 // A jornada que vale num dia para uma pessoa. Devolve null se a pessoa não tem jornada nenhuma.
+// Motorista EM ROTA (v0.140.0): o RH marca o período em que a pessoa está viajando (escala.rotas). Nesses dias o
+// dia continua com a jornada normal, mas sem batida não é falta: conta as horas da jornada do dia.
+function rotaDoDia(escala, diaISO, perfilId) {
+  const dia = String(diaISO).slice(0, 10);
+  return (
+    ((escala && escala.rotas) || []).find(
+      (r) => r && perfilId && r.perfilId === perfilId && r.inicio <= dia && dia <= r.fim
+    ) || null
+  );
+}
 function jornadaDoDia(jornada, diaISO, escala, perfilId) {
+  const jd = jornadaDoDiaBase(jornada, diaISO, escala, perfilId);
+  if (!jd) return jd;
+  const rota = rotaDoDia(escala, diaISO, perfilId);
+  return rota ? { ...jd, emRota: true, obsRota: rota.obs || '' } : jd;
+}
+// Minutos que a jornada do dia manda trabalhar (saída − entrada − almoço).
+function minutosDaJornadaDoDia(jd) {
+  if (!jd || jd.trabalha === false || !jd.entrada || !jd.saida) return 0;
+  const m = (h) => {
+    const [a, b] = String(h).split(':').map(Number);
+    return a * 60 + b;
+  };
+  const almoco = jd.almocoInicio && jd.almocoFim ? Math.max(0, m(jd.almocoFim) - m(jd.almocoInicio)) : 0;
+  return Math.max(0, m(jd.saida) - m(jd.entrada) - almoco);
+}
+function jornadaDoDiaBase(jornada, diaISO, escala, perfilId) {
   if (!jornada) return null;
   const dia = String(diaISO).slice(0, 10);
   const tol = Number(jornada.toleranciaMin) || 0;

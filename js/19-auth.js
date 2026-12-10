@@ -471,6 +471,7 @@ async function iniciarComSessao(sessao) {
   pontoHabilitado = !!empresaCheck?.ponto_habilitado;
   // Somente ponto: num pedido à parte, para a entrada não travar se o SQL 48 ainda não foi rodado.
   await carregarSomentePonto(empresaIdAtual);
+  if (typeof carregarFiliais === 'function' && pontoHabilitado) await carregarFiliais(); // filiais (js/67); sem o SQL 52, segue sem filiais
 
   registrarAuditoria('usuario.login', { papel: meuPapelReal });
 

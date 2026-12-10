@@ -51,34 +51,85 @@ function novoEstadoTablet() {
   };
 }
 
-// ---------- modo tablet (fica gravado no aparelho) ----------
+// ---------- modo tablet ----------
+// O PIN é DA EMPRESA (sql/51): o Administrador cria em Configurações (ou aqui, na primeira ativação) e todos os
+// tablets da empresa usam o mesmo. Fica só no servidor (resumo com sal); o tablet guarda apenas que está ativado.
+// 5 PINs errados seguidos bloqueiam por 5 minutos.
 function tabletConfig() {
   try {
     const c = JSON.parse(localStorage.getItem(TABLET_CHAVE) || 'null');
-    return c && c.empresaId && c.empresaId === empresaIdAtual && c.pinHash ? c : null;
+    return c && c.empresaId && c.empresaId === empresaIdAtual && (c.ativo || c.pinHash) ? c : null;
   } catch (e) {
     return null;
   }
 }
 function modoTabletAtivo() {
-  return !!tabletConfig() && pontoHabilitado && ['owner', 'rh'].includes(meuPapelReal);
+  const podeTablet =
+    ['owner', 'rh'].includes(meuPapelReal) || (typeof souResponsavelFilial === 'function' && souResponsavelFilial());
+  return !!tabletConfig() && pontoHabilitado && podeTablet;
 }
-async function hashPinTablet(pin) {
-  const bytes = new TextEncoder().encode(`${empresaIdAtual}:${pin}`);
-  const dig = await crypto.subtle.digest('SHA-256', bytes);
+// Filiais (js/67): de qual filial é este tablet. Responsável: sempre a filial dele. Administrador/RH: a escolhida na
+// ativação (ou a matriz, null = todas as pessoas).
+let _tabFilialEscolhida = null;
+function filialDoTabletAtual() {
+  if (typeof souResponsavelFilial === 'function' && souResponsavelFilial()) return minhaFilial().id;
+  const cfg = tabletConfig();
+  if (cfg) return cfg.filialId || null;
+  return _tabFilialEscolhida || null;
+}
+let _tabPinStatus = null; // { temPin, definidoEm, faltaSql }
+async function carregarPinStatusTablet() {
+  const { data } = await sb.functions.invoke('ponto', {
+    body: { action: 'tablet_pin_status', filialId: filialDoTabletAtual() },
+  });
+  _tabPinStatus = data && !data.error ? data : { temPin: false, erro: true };
+  render();
+}
+async function pinConfereNoServidor(pin) {
+  const { data } = await sb.functions.invoke('ponto', {
+    body: { action: 'tablet_pin_conferir', pin, filialId: filialDoTabletAtual() },
+  });
+  if (data && data.ok) return { ok: true };
+  // Tablet ativado antes do PIN da empresa (v0.138/0.139): enquanto o Administrador não cria o PIN da empresa (ou o
+  // SQL 51 não rodou), vale o PIN antigo guardado neste aparelho, para ninguém ficar preso no modo tablet.
+  const cfg = tabletConfig();
+  if (data && ['sem_pin', 'falta_sql_51'].includes(data.codigo) && cfg && cfg.pinHash)
+    return (await hashPinLegadoTablet(pin)) === cfg.pinHash ? { ok: true } : { erro: 'PIN errado.' };
+  return { erro: (data && data.error) || 'Não foi possível conferir o PIN. Confira a internet.' };
+}
+async function hashPinLegadoTablet(pin) {
+  const dig = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${empresaIdAtual}:${pin}`));
   return Array.from(new Uint8Array(dig))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
+// Cria (ou troca) o PIN da empresa. Só o Administrador; o servidor confere de novo.
+async function definirPinTablet(pin, pin2, filialId = filialDoTabletAtual()) {
+  if (!/^\d{4,8}$/.test(pin)) return { erro: 'O PIN precisa ter de 4 a 8 números.' };
+  if (pin !== pin2) return { erro: 'Os dois PINs não são iguais.' };
+  const { data } = await sb.functions.invoke('ponto', { body: { action: 'tablet_pin_definir', pin, filialId } });
+  if (!data || !data.ok) return { erro: (data && data.error) || 'Não foi possível salvar o PIN.' };
+  registrarAuditoria('ponto.tablet_pin_definido', { filialId: filialId || null });
+  if ((filialId || null) === filialDoTabletAtual())
+    _tabPinStatus = { temPin: true, definidoEm: new Date().toISOString() };
+  return { ok: true };
+}
 async function ativarModoTablet() {
   const pin = document.getElementById('tab_pin')?.value || '';
-  const pin2 = document.getElementById('tab_pin2')?.value || '';
-  if (!/^\d{4,6}$/.test(pin)) return showToast('O PIN precisa ter de 4 a 6 números.');
-  if (pin !== pin2) return showToast('Os dois PINs não são iguais.');
+  if (!_tabPinStatus) return showToast('Aguarde um instante e tente de novo.');
+  if (!_tabPinStatus.temPin) {
+    if (meuPapelReal !== 'owner')
+      return showToast('O Administrador da empresa precisa criar o PIN do tablet primeiro.');
+    const r = await definirPinTablet(pin, document.getElementById('tab_pin2')?.value || '');
+    if (r.erro) return showToast(r.erro);
+  } else {
+    const r = await pinConfereNoServidor(pin);
+    if (r.erro) return showToast(r.erro);
+  }
   try {
     localStorage.setItem(
       TABLET_CHAVE,
-      JSON.stringify({ empresaId: empresaIdAtual, pinHash: await hashPinTablet(pin) })
+      JSON.stringify({ empresaId: empresaIdAtual, ativo: true, filialId: filialDoTabletAtual() })
     );
   } catch (e) {
     return showToast('Este navegador não deixou gravar o modo tablet. Saia da janela anônima e tente de novo.');
@@ -98,29 +149,38 @@ function pedirPinTablet(para) {
 }
 function digitarPinTablet(d) {
   if (d === 'apagar') _tab.pin = _tab.pin.slice(0, -1);
-  else if (_tab.pin.length < 6) _tab.pin += String(d);
+  else if (_tab.pin.length < 8) _tab.pin += String(d);
   render();
 }
 async function confirmarPinTablet() {
-  const cfg = tabletConfig();
-  if (!cfg || (await hashPinTablet(_tab.pin)) !== cfg.pinHash) {
-    _tab.pin = '';
-    _tab.msg = 'PIN errado.';
-    return render();
-  }
-  if (_tab.pinPara === 'sair') {
-    try {
-      localStorage.removeItem(TABLET_CHAVE);
-    } catch (e) {
-      /* nada a fazer */
+  if (_tab.ocupadoPin) return;
+  const pin = _tab.pin;
+  if (!pin) return;
+  _tab.ocupadoPin = true;
+  try {
+    // RH confirmando uma batida: o próprio registro confere o PIN no servidor.
+    if (_tab.pinPara === 'confirmar') return await confirmarBatidaPeloRh(pin);
+    const r = await pinConfereNoServidor(pin);
+    if (r.erro) {
+      _tab.pin = '';
+      _tab.msg = r.erro;
+      return render();
     }
-    registrarAuditoria('ponto.tablet_desativado', {});
-    _tab = novoEstadoTablet();
-    state.route = 'dashboard';
-    return render();
+    if (_tab.pinPara === 'sair') {
+      try {
+        localStorage.removeItem(TABLET_CHAVE);
+      } catch (e) {
+        /* nada a fazer */
+      }
+      registrarAuditoria('ponto.tablet_desativado', {});
+      _tab = novoEstadoTablet();
+      state.route = 'dashboard';
+      return render();
+    }
+    abrirCadastroRostos();
+  } finally {
+    _tab.ocupadoPin = false;
   }
-  if (_tab.pinPara === 'confirmar') return confirmarBatidaPeloRh();
-  abrirCadastroRostos();
 }
 function voltarListaTablet() {
   pararCameraTablet();
@@ -136,6 +196,7 @@ function voltarListaTablet() {
 function pessoasParaCadastro() {
   return (state.colaboradores || [])
     .filter((c) => !c.inativo && !c.anonimizado)
+    .filter((c) => !filialDoTabletAtual() || c.filialId === filialDoTabletAtual()) // tablet de filial: só a filial
     .map((c) => ({ colabId: c.id, perfilId: c.perfilId || null, nome: c.nome || 'Sem nome' }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
@@ -148,6 +209,7 @@ async function garantirAcessoParaTablet(pessoa) {
 function pessoasDoTablet() {
   return (state.colaboradores || [])
     .filter((c) => !c.inativo && !c.anonimizado && c.perfilId)
+    .filter((c) => !filialDoTabletAtual() || c.filialId === filialDoTabletAtual())
     .map((c) => ({ perfilId: c.perfilId, nome: c.nome || 'Sem nome' }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
@@ -389,8 +451,7 @@ function escolherDeNovoTablet() {
 }
 // O RH, presente, confirma a batida (já digitou o PIN do tablet). A batida entra sem a conferência do rosto, marcada
 // como confirmada pelo RH, com a foto do momento quando houver.
-async function confirmarBatidaPeloRh() {
-  _tab.tela = 'pin';
+async function confirmarBatidaPeloRh(pin) {
   _tab.msg = 'Registrando…';
   render();
   const { data, error } = await sb.functions.invoke('ponto', {
@@ -398,10 +459,17 @@ async function confirmarBatidaPeloRh() {
       action: 'tablet_bater',
       perfilId: _tab.pessoa.perfilId,
       confirmadoRh: true,
+      pin,
+      filialId: filialDoTabletAtual(),
       marcacao: _tab.marcacao,
       fotoBase64: _tab.ultimaFoto || null,
     },
   });
+  if (data && /^pin_/.test(data.codigo || '')) {
+    _tab.pin = ''; // PIN errado ou bloqueado: continua na tela do PIN
+    _tab.msg = data.error;
+    return render();
+  }
   if (error || data?.error || !data?.registrado) {
     _tab.tela = 'lista';
     _tab.msg = (data && data.error) || 'Não foi possível registrar. Confira a internet e tente de novo.';
@@ -550,7 +618,7 @@ function pageTabletPonto() {
   const agora = new Date();
   const topo = `
     <div class="tab-topo">
-      <div><div class="tab-empresa">${escaparHtml(state.empresa?.nomeFantasia || state.empresa?.nome || 'Ponto')}</div>
+      <div><div class="tab-empresa">${escaparHtml(state.empresa?.nomeFantasia || state.empresa?.nome || 'Ponto')}${filialDoTabletAtual() && typeof nomeFilial === 'function' ? ` · ${escaparHtml(nomeFilial(filialDoTabletAtual()))}` : ''}</div>
         <div class="tab-relogio">${agora.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })} · ${(() => {
           const d = agora.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' });
           return d.charAt(0).toUpperCase() + d.slice(1);
@@ -708,18 +776,53 @@ function renderTelaTablet() {
       <div id="tab-nomes" class="tab-nomes">${renderNomesTablet()}</div>
     </div>`;
 }
+function escolherFilialTablet(id) {
+  _tabFilialEscolhida = id || null;
+  _tabPinStatus = null; // o PIN muda com a filial
+  render();
+}
 function renderAtivarTablet() {
+  if (!_tabPinStatus) setTimeout(carregarPinStatusTablet, 0);
+  const st = _tabPinStatus;
+  let ativar;
+  if (!st) ativar = '<p class="small-muted">Carregando…</p>';
+  else if (st.faltaSql)
+    ativar = '<div class="notice info">Falta rodar o SQL 51 no banco principal para usar o PIN da empresa.</div>';
+  else if (st.temPin)
+    ativar = `
+        <p class="small-muted">Digite o PIN do tablet da empresa (criado pelo Administrador). O menu some e a tela fica só com os nomes.</p>
+        <div class="field" style="max-width:260px;"><label for="tab_pin">PIN do tablet</label><input id="tab_pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" /></div>
+        <button class="btn btn-primary" onclick="ativarModoTablet()">Ativar modo tablet</button>`;
+  else if (meuPapelReal === 'owner')
+    ativar = `
+        <p class="small-muted">A empresa ainda não tem PIN do tablet. Crie agora: ele vale para todos os tablets da empresa e serve para sair do modo tablet, cadastrar rostos e o RH confirmar uma batida. Dá para trocar em Configurações.</p>
+        <div class="grid2">
+          <div class="field"><label for="tab_pin">Novo PIN (4 a 8 números)</label><input id="tab_pin" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" /></div>
+          <div class="field"><label for="tab_pin2">Repita o PIN</label><input id="tab_pin2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" /></div>
+        </div>
+        <button class="btn btn-primary" onclick="ativarModoTablet()">Criar PIN e ativar</button>`;
+  else
+    ativar =
+      '<div class="notice info">O Administrador da empresa precisa criar o PIN do tablet (em Configurações) antes de ativar.</div>';
+  const filiaisAtivas = typeof _filiais !== 'undefined' ? _filiais.filter((f) => f.ativa) : [];
+  const escolhaFilial =
+    ['owner', 'rh'].includes(meuPapelReal) && filiaisAtivas.length
+      ? `<div class="field" style="max-width:320px;"><label for="tab_filial">Tablet de</label><select id="tab_filial" onchange="escolherFilialTablet(this.value)"><option value="">Matriz (todas as pessoas)</option>${filiaisAtivas
+          .map(
+            (f) =>
+              `<option value="${f.id}" ${_tabFilialEscolhida === f.id ? 'selected' : ''}>${escaparHtml(f.nome)}</option>`
+          )
+          .join('')}</select></div>`
+      : typeof souResponsavelFilial === 'function' && souResponsavelFilial()
+        ? `<p><b>Tablet da filial ${escaparHtml(minhaFilial().nome)}</b>: aparecem só as pessoas da sua filial, e vale o PIN da filial.</p>`
+        : '';
+  ativar = escolhaFilial + ativar;
   return `
     ${cabecalhoTela({ grupo: 'Ponto', titulo: 'Tablet de ponto', frase: 'Um tablet na entrada: a pessoa toca no nome, olha para a câmera e o rosto é conferido.' })}
     <div class="grid2" style="align-items:start;">
       <div class="card">
         <h3>Ativar neste aparelho</h3>
-        <p class="small-muted">Faça isto no próprio tablet, entrando com a sua conta. O menu some e a tela fica só com os nomes. Para sair do modo tablet ou cadastrar rostos, o tablet pede o PIN que você escolher agora.</p>
-        <div class="grid2">
-          <div class="field"><label for="tab_pin">PIN (4 a 6 números)</label><input id="tab_pin" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" /></div>
-          <div class="field"><label for="tab_pin2">Repita o PIN</label><input id="tab_pin2" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" /></div>
-        </div>
-        <button class="btn btn-primary" onclick="ativarModoTablet()">Ativar modo tablet</button>
+        ${ativar}
       </div>
       <div class="card">
         <h3>Como fica</h3>
@@ -732,6 +835,47 @@ function renderAtivarTablet() {
         <p class="small-muted">Dica: fixe a tela do navegador no tablet (Android: "Fixar app"; iPad: "Acesso Guiado") para ninguém sair do sistema.</p>
       </div>
     </div>`;
+}
+
+// Configurações (js/22): o Administrador cria ou troca o PIN do tablet da empresa.
+let _pinEmpresaStatus = null; // PIN da EMPRESA (Configurações), separado do PIN do tablet em uso
+async function carregarPinEmpresaStatus() {
+  const { data } = await sb.functions.invoke('ponto', { body: { action: 'tablet_pin_status', filialId: null } });
+  _pinEmpresaStatus = data && !data.error ? data : { temPin: false, erro: true };
+  render();
+}
+function renderPinTabletConfig() {
+  if (meuPapelReal !== 'owner') return '';
+  if (!_pinEmpresaStatus) setTimeout(carregarPinEmpresaStatus, 0);
+  const st = _pinEmpresaStatus;
+  const situacao = !st
+    ? 'Carregando…'
+    : st.faltaSql
+      ? 'Falta rodar o SQL 51 no banco principal.'
+      : st.temPin
+        ? `PIN criado${st.definidoEm ? ` em ${new Date(st.definidoEm).toLocaleDateString('pt-BR')}` : ''}. Trocar o PIN vale na hora para todos os tablets.`
+        : 'A empresa ainda não tem PIN do tablet.';
+  return `
+      <div style="margin-top:18px;padding-top:14px;border-top:1px solid var(--line);">
+        <h4 style="margin:0 0 6px;font-size:14px;">PIN do tablet de ponto <small class="small-muted">(só o Administrador vê e troca)</small></h4>
+        <p class="small-muted" style="margin:0 0 10px;">${escaparHtml(situacao)} Use 4 a 8 números, sem sequências (1234) nem repetidos (1111).</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+          <div class="field" style="margin:0;"><label for="cfg_pin_tablet">${st && st.temPin ? 'Novo PIN' : 'PIN'}</label><input id="cfg_pin_tablet" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" /></div>
+          <div class="field" style="margin:0;"><label for="cfg_pin_tablet2">Repita o PIN</label><input id="cfg_pin_tablet2" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" /></div>
+          <button class="btn btn-ghost" onclick="salvarPinTabletConfig()">${st && st.temPin ? 'Trocar PIN' : 'Criar PIN'}</button>
+        </div>
+      </div>`;
+}
+async function salvarPinTabletConfig() {
+  const r = await definirPinTablet(
+    document.getElementById('cfg_pin_tablet')?.value || '',
+    document.getElementById('cfg_pin_tablet2')?.value || '',
+    null // Configurações: sempre o PIN da EMPRESA (o das filiais fica em Filiais)
+  );
+  if (r.erro) return showToast(r.erro);
+  _pinEmpresaStatus = { temPin: true, definidoEm: new Date().toISOString() };
+  showToast('PIN do tablet salvo. Vale para todos os tablets da empresa.');
+  render();
 }
 
 // ---------- Conferência de Ponto: batidas do tablet que esperam o RH ----------

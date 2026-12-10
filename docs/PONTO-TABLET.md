@@ -10,7 +10,7 @@
 ## Primeira vez no tablet
 
 1. No tablet, entre no sistema com a conta do Administrador (ou do RH).
-2. Abra Pessoas → Tablet de ponto, escolha um PIN e toque em "Ativar modo tablet".
+2. Abra Pessoas → Tablet de ponto. Na primeira vez, o Administrador cria o PIN da empresa (vale para todos os tablets; dá para trocar em Configurações). Nos outros tablets, é só digitar esse PIN e tocar em "Ativar modo tablet".
 3. Toque em "Cadastrar rostos", digite o PIN e cadastre cada pessoa, com ela na frente do tablet. Ela lê e aceita o termo; o tablet tira 3 fotos.
 4. Em Configurações, ligue "Bater ponto só no tablet" quando todo mundo estiver cadastrado.
 5. Fixe a tela do navegador (Android: "Fixar app"; iPad: "Acesso Guiado").

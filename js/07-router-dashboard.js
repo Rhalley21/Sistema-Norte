@@ -40,6 +40,22 @@ function renderRoute() {
       return pontoHabilitado
         ? pageTabletPonto()
         : '<div class="notice info">O módulo de Ponto não está habilitado para esta empresa.</div>';
+    case 'em_rota':
+      return pontoHabilitado
+        ? pageEmRota()
+        : '<div class="notice info">O módulo de Ponto não está habilitado para esta empresa.</div>';
+    case 'justificativas_ponto':
+      return pontoHabilitado
+        ? pageJustificativasRh()
+        : '<div class="notice info">O módulo de Ponto não está habilitado para esta empresa.</div>';
+    case 'filiais':
+      return pontoHabilitado
+        ? pageFiliais()
+        : '<div class="notice info">O módulo de Ponto não está habilitado para esta empresa.</div>';
+    case 'espelho_ponto':
+      return pontoHabilitado
+        ? pageEspelhoPonto()
+        : '<div class="notice info">O módulo de Ponto não está habilitado para esta empresa.</div>';
     case 'folgas_ponto':
       return pontoHabilitado
         ? pageFolgasFeriados()

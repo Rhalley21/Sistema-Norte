@@ -115,9 +115,12 @@ function folhaResumo(dias, jornada, competencia, escala, perfilId) {
     const diaISO = `${competencia}-${String(dia).padStart(2, '0')}`;
     const jd = jornada ? jornadaDoDia(j, diaISO, escala, perfilId) : null;
     // dia em que a pessoa deveria trabalhar: com a semana cadastrada, vale ela (e folga/feriado); sem, segunda a sexta
-    const deveTrabalhar = jd
-      ? jd.trabalha !== false && (j.semana ? true : folhaEhDiaUtil(competencia, dia))
-      : folhaEhDiaUtil(competencia, dia);
+    const deveTrabalhar =
+      jd && jd.emRota
+        ? false
+        : jd
+          ? jd.trabalha !== false && (j.semana ? true : folhaEhDiaUtil(competencia, dia))
+          : folhaEhDiaUtil(competencia, dia);
     if (FOLHA_TIPOS_ABONADOS.includes(tipo)) {
       r.abonados++;
       continue;

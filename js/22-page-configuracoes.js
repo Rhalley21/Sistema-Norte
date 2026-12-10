@@ -64,6 +64,7 @@ function pageConfiguracoes() {
         Bater ponto <b>só no tablet</b> da entrada, com a conferência do rosto (o celular passa a mostrar só as horas)
       </label>
       <button class="btn btn-primary" onclick="salvarSegurancaPonto()">Salvar segurança do ponto</button>
+      ${typeof renderPinTabletConfig === 'function' ? renderPinTabletConfig() : ''}
       <div class="notice info" style="margin-top:12px;">Com o QR ligado, deixe a tela <b>Totem de ponto</b> aberta na entrada da empresa. A selfie fica registrada junto de cada batida para conferência do RH (atenção à LGPD ao usar imagens).</div>
     </div>
     `

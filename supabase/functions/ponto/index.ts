@@ -134,14 +134,25 @@ function localParaUtc(dia: string, hora: number, min = 0): Date {
   return new Date(Date.UTC(a, m - 1, d, hora, min) - FUSO_MIN * 60000);
 }
 // ---- Jornada do dia (cópia FIEL de js/61-jornada-dia.js; um teste confere que as duas dão o mesmo resultado) ----
-type JornadaDia = { trabalha: boolean; motivo: string; entrada?: string; saida?: string; almocoInicio?: string; almocoFim?: string; toleranciaMin: number; nomeFeriado?: string; motivoFolga?: string };
-type EscalaPonto = { feriados?: { data: string; nome?: string }[]; folgas?: { data: string; perfilId?: string; motivo?: string }[] } | null | undefined;
+type JornadaDia = { trabalha: boolean; motivo: string; entrada?: string; saida?: string; almocoInicio?: string; almocoFim?: string; toleranciaMin: number; nomeFeriado?: string; motivoFolga?: string; emRota?: boolean; obsRota?: string };
+type EscalaPonto = { feriados?: { data: string; nome?: string }[]; folgas?: { data: string; perfilId?: string; motivo?: string }[]; rotas?: { perfilId?: string; inicio: string; fim: string; obs?: string }[] } | null | undefined;
 function diaDaSemanaISO(diaISO: string): number {
   const [a, m, d] = String(diaISO).slice(0, 10).split('-').map(Number);
   return new Date(Date.UTC(a, m - 1, d)).getUTCDay();
 }
+function rotaDoDia(escala: EscalaPonto, diaISO: string, perfilId: string | null) {
+  const dia = String(diaISO).slice(0, 10);
+  return ((escala && escala.rotas) || []).find((r) => r && perfilId && r.perfilId === perfilId && r.inicio <= dia && dia <= r.fim) || null;
+}
 // deno-lint-ignore no-explicit-any
 function jornadaDoDia(jornada: any, diaISO: string, escala: EscalaPonto, perfilId: string | null): JornadaDia | null {
+  const jd = jornadaDoDiaBase(jornada, diaISO, escala, perfilId);
+  if (!jd) return jd;
+  const rota = rotaDoDia(escala, diaISO, perfilId);
+  return rota ? { ...jd, emRota: true, obsRota: rota.obs || '' } : jd;
+}
+// deno-lint-ignore no-explicit-any
+function jornadaDoDiaBase(jornada: any, diaISO: string, escala: EscalaPonto, perfilId: string | null): JornadaDia | null {
   if (!jornada) return null;
   const dia = String(diaISO).slice(0, 10);
   const tol = Number(jornada.toleranciaMin) || 0;
@@ -266,6 +277,43 @@ function conferirAmostrasCadastro(amostras: unknown): string | null {
     for (let j = i + 1; j < amostras.length; j++)
       if (distanciaRosto(amostras[i] as number[], amostras[j] as number[]) > ROSTO_CONSISTENCIA_CADASTRO)
         return 'As fotos parecem de pessoas diferentes. Faça o cadastro de novo, só com a pessoa na frente da câmera.';
+  return null;
+}
+// PIN do tablet (um por empresa, sql/51). 4 a 8 números, sem sequências óbvias. Guardado como PBKDF2 com sal.
+const PIN_TENTATIVAS = 5;
+const PIN_BLOQUEIO_MIN = 5;
+function problemaNoPinTablet(pin: unknown): string | null {
+  if (typeof pin !== 'string' || !/^\d{4,8}$/.test(pin)) return 'O PIN precisa ter de 4 a 8 números.';
+  if (/^(\d)\1+$/.test(pin)) return 'Não use o mesmo número repetido (ex.: 1111).';
+  const d = pin.split('').map(Number);
+  const passo = d[1] - d[0];
+  if (Math.abs(passo) === 1 && d.every((x, i) => i === 0 || x - d[i - 1] === passo)) return 'Não use números em sequência (ex.: 1234 ou 4321).';
+  return null;
+}
+async function resumoDoPin(pin: string, salt: string): Promise<string> {
+  const chave = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: new TextEncoder().encode(salt), iterations: 100000 }, chave, 256);
+  return Array.from(new Uint8Array(bits))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+function iguaisSemPressa(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let dif = 0;
+  for (let i = 0; i < a.length; i++) dif |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return dif === 0;
+}
+// Justificativa lançada pelo RH: confere os campos. Devolve a mensagem do problema ou null.
+const TIPOS_JUSTIFICATIVA = ['falta', 'atraso_saida', 'ajuste_ponto', 'atestado'];
+function problemaNaJustificativaRh(b: Record<string, unknown>): string | null {
+  if (typeof b.perfilId !== 'string' || !/^[0-9a-f-]{36}$/i.test(b.perfilId)) return 'Escolha o colaborador.';
+  if (typeof b.tipo !== 'string' || !TIPOS_JUSTIFICATIVA.includes(b.tipo)) return 'Escolha o tipo da justificativa.';
+  if (typeof b.dataRef !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.dataRef) || Number.isNaN(Date.parse(`${b.dataRef}T12:00:00Z`))) return 'Escolha a data.';
+  if (typeof b.motivo !== 'string' || !b.motivo.trim()) return 'Escreva o motivo.';
+  const qtd = Number(b.qtdDias ?? 1);
+  if (!Number.isInteger(qtd) || qtd < 1 || qtd > 31) return 'A quantidade de dias vai de 1 a 31.';
+  if (b.tipo === 'ajuste_ponto' && b.horaAjuste && !/^([01]\d|2[0-3]):[0-5]\d$/.test(String(b.horaAjuste))) return 'Horário do ajuste inválido (use HH:MM).';
+  if (b.decisao !== undefined && !['aceitar', 'recusar', 'depois'].includes(String(b.decisao))) return 'Decisão inválida.';
   return null;
 }
 // ---- fim: rosto ------------------------------------------------------------------
@@ -449,6 +497,142 @@ serve(async (req: Request) => {
     const body = await req.json().catch(() => ({}));
     const action = body.action;
 
+    // ---- Escopo de quem chama (filiais, sql/52) ----
+    // Administrador/RH: a empresa toda. Responsável de filial: só as pessoas da filial dele. Outros: nada.
+    type Escopo = { tudo: boolean; filialId: string | null; membros: Set<string> };
+    let _escopo: Escopo | null | undefined;
+    async function membrosDaFilial(filialId: string): Promise<Set<string>> {
+      const { data: doc } = await principalAdmin.from('dados_sistema').select('payload').eq('empresa_id', perfil.empresa_id).maybeSingle();
+      // deno-lint-ignore no-explicit-any
+      const colabs: any[] = doc?.payload?.colaboradores || [];
+      return new Set(colabs.filter((c) => c && c.filialId === filialId && c.perfilId && !c.inativo).map((c) => String(c.perfilId)));
+    }
+    async function escopoPonto(): Promise<Escopo | null> {
+      if (_escopo !== undefined) return _escopo;
+      if (perfil.papel === 'owner' || perfil.papel === 'rh') return (_escopo = { tudo: true, filialId: null, membros: new Set() });
+      const { data: fil, error } = await principalAdmin
+        .from('filiais')
+        .select('id')
+        .eq('empresa_id', perfil.empresa_id)
+        .eq('responsavel_perfil_id', perfil.id)
+        .eq('ativa', true)
+        .limit(1)
+        .maybeSingle();
+      if (error || !fil) return (_escopo = null);
+      return (_escopo = { tudo: false, filialId: fil.id, membros: await membrosDaFilial(fil.id) });
+    }
+    const podeCuidarDe = (esc: Escopo | null, perfilId: string) => !!esc && (esc.tudo || esc.membros.has(perfilId));
+    // De qual filial é o tablet deste pedido: o responsável só usa a dele; Administrador/RH escolhem (ou a matriz).
+    async function filialDoPedido(esc: Escopo): Promise<string | null | 'invalida'> {
+      if (!esc.tudo) return esc.filialId;
+      if (typeof body.filialId !== 'string' || !body.filialId) return null;
+      const { data } = await principalAdmin.from('filiais').select('id').eq('id', body.filialId).eq('empresa_id', perfil.empresa_id).maybeSingle();
+      return data ? data.id : 'invalida';
+    }
+
+    // ---- PIN do tablet: da empresa (sql/51) ou da filial (sql/52) ----
+    type LinhaPin = { hash: string | null; salt: string | null; definidoEm: string | null; falhas: number; bloqueadoAte: string | null };
+    async function lerPin(filialId: string | null): Promise<LinhaPin | 'falta_sql'> {
+      if (filialId) {
+        const { data, error } = await principalAdmin
+          .from('filiais_pin')
+          .select('pin_hash, pin_salt, definido_em, falhas, bloqueado_ate')
+          .eq('filial_id', filialId)
+          .maybeSingle();
+        if (error) return 'falta_sql';
+        return { hash: data?.pin_hash || null, salt: data?.pin_salt || null, definidoEm: data?.definido_em || null, falhas: data?.falhas || 0, bloqueadoAte: data?.bloqueado_ate || null };
+      }
+      await segurancaDaEmpresa(); // garante que a linha existe
+      const { data, error } = await principalAdmin
+        .from('empresa_ponto_seguranca')
+        .select('pin_tablet_hash, pin_tablet_salt, pin_tablet_definido_em, pin_tablet_falhas, pin_tablet_bloqueado_ate')
+        .eq('empresa_id', perfil.empresa_id)
+        .maybeSingle();
+      if (error || !data) return 'falta_sql';
+      return { hash: data.pin_tablet_hash, salt: data.pin_tablet_salt, definidoEm: data.pin_tablet_definido_em, falhas: data.pin_tablet_falhas || 0, bloqueadoAte: data.pin_tablet_bloqueado_ate };
+    }
+    async function gravarPin(filialId: string | null, campos: Partial<{ hash: string; salt: string; definidoEm: string; definidoPor: string; falhas: number; bloqueadoAte: string | null }>) {
+      if (filialId) {
+        const linha: Record<string, unknown> = { filial_id: filialId, empresa_id: perfil.empresa_id };
+        if ('hash' in campos) linha.pin_hash = campos.hash;
+        if ('salt' in campos) linha.pin_salt = campos.salt;
+        if ('definidoEm' in campos) linha.definido_em = campos.definidoEm;
+        if ('definidoPor' in campos) linha.definido_por = campos.definidoPor;
+        if ('falhas' in campos) linha.falhas = campos.falhas;
+        if ('bloqueadoAte' in campos) linha.bloqueado_ate = campos.bloqueadoAte;
+        return principalAdmin.from('filiais_pin').upsert(linha, { onConflict: 'filial_id' });
+      }
+      const m: Record<string, unknown> = {};
+      if ('hash' in campos) m.pin_tablet_hash = campos.hash;
+      if ('salt' in campos) m.pin_tablet_salt = campos.salt;
+      if ('definidoEm' in campos) m.pin_tablet_definido_em = campos.definidoEm;
+      if ('definidoPor' in campos) m.pin_tablet_definido_por = campos.definidoPor;
+      if ('falhas' in campos) m.pin_tablet_falhas = campos.falhas;
+      if ('bloqueadoAte' in campos) m.pin_tablet_bloqueado_ate = campos.bloqueadoAte;
+      return principalAdmin.from('empresa_ponto_seguranca').update(m).eq('empresa_id', perfil.empresa_id);
+    }
+    // Confere o PIN contando os erros. Devolve null se está certo, ou a resposta de erro pronta.
+    async function conferirPinTablet(pin: unknown, filialId: string | null): Promise<Response | null> {
+      const linha = await lerPin(filialId);
+      if (linha === 'falta_sql')
+        return jsonResponse({ error: filialId ? 'Falta rodar o SQL 52 no banco principal.' : 'Falta rodar o SQL 51 no banco principal.', codigo: filialId ? 'falta_sql_52' : 'falta_sql_51' }, 409);
+      if (!linha.hash || !linha.salt)
+        return jsonResponse({ error: filialId ? 'O Administrador ainda não criou o PIN do tablet desta filial (em Filiais).' : 'O Administrador ainda não criou o PIN do tablet (em Configurações).', codigo: 'sem_pin' }, 409);
+      if (linha.bloqueadoAte && Date.parse(linha.bloqueadoAte) > Date.now()) {
+        const min = Math.ceil((Date.parse(linha.bloqueadoAte) - Date.now()) / 60000);
+        return jsonResponse({ error: `Muitos PINs errados. Tente de novo em ${min} minuto${min > 1 ? 's' : ''}.`, codigo: 'pin_bloqueado' }, 429);
+      }
+      const certo = typeof pin === 'string' && iguaisSemPressa(await resumoDoPin(pin, linha.salt), linha.hash);
+      if (certo) {
+        if (linha.falhas) await gravarPin(filialId, { falhas: 0 });
+        return null;
+      }
+      const falhas = (linha.falhas || 0) + 1;
+      const bloquear = falhas >= PIN_TENTATIVAS;
+      await gravarPin(filialId, bloquear ? { falhas: 0, bloqueadoAte: new Date(Date.now() + PIN_BLOQUEIO_MIN * 60000).toISOString() } : { falhas });
+      return jsonResponse(
+        { error: bloquear ? `PIN errado. Bloqueado por ${PIN_BLOQUEIO_MIN} minutos.` : `PIN errado. Restam ${PIN_TENTATIVAS - falhas} tentativas.`, codigo: bloquear ? 'pin_bloqueado' : 'pin_errado' },
+        403
+      );
+    }
+    if (action === 'tablet_pin_status') {
+      const esc = await escopoPonto();
+      if (!esc) return jsonResponse({ error: 'Sem permissão.' }, 403);
+      const filialId = await filialDoPedido(esc);
+      if (filialId === 'invalida') return jsonResponse({ error: 'Filial não encontrada.' }, 404);
+      const linha = await lerPin(filialId);
+      if (linha === 'falta_sql') return jsonResponse({ temPin: false, faltaSql: true, filialId });
+      return jsonResponse({ temPin: !!linha.hash, definidoEm: linha.definidoEm, filialId });
+    }
+    if (action === 'tablet_pin_definir') {
+      if (perfil.papel !== 'owner') return jsonResponse({ error: 'Só o Administrador da empresa cria ou troca o PIN do tablet.' }, 403);
+      const problema = problemaNoPinTablet(body.pin);
+      if (problema) return jsonResponse({ error: problema, codigo: 'pin_fraco' }, 400);
+      const filialId = await filialDoPedido({ tudo: true, filialId: null, membros: new Set() });
+      if (filialId === 'invalida') return jsonResponse({ error: 'Filial não encontrada.' }, 404);
+      const linha = await lerPin(filialId);
+      if (linha === 'falta_sql') return jsonResponse({ error: filialId ? 'Falta rodar o SQL 52 no banco principal.' : 'Falta rodar o SQL 51 no banco principal.' }, 409);
+      const salt = crypto.randomUUID();
+      const { error } = await gravarPin(filialId, {
+        hash: await resumoDoPin(body.pin, salt),
+        salt,
+        definidoEm: new Date().toISOString(),
+        definidoPor: perfil.id,
+        falhas: 0,
+        bloqueadoAte: null,
+      });
+      if (error) return jsonResponse({ error: error.message }, 500);
+      return jsonResponse({ ok: true });
+    }
+    if (action === 'tablet_pin_conferir') {
+      const esc = await escopoPonto();
+      if (!esc) return jsonResponse({ error: 'Sem permissão.' }, 403);
+      const filialId = await filialDoPedido(esc);
+      if (filialId === 'invalida') return jsonResponse({ error: 'Filial não encontrada.' }, 404);
+      const erro = await conferirPinTablet(body.pin, filialId);
+      return erro || jsonResponse({ ok: true });
+    }
+
     // ---- Configuração de segurança (ler / salvar) ----
     if (action === 'seguranca_ler') {
       const seg = await segurancaDaEmpresa();
@@ -554,7 +738,6 @@ serve(async (req: Request) => {
     // ======================= TABLET DE PONTO (v0.138.0) =======================
     // O tablet fica logado com a conta do Administrador ou do RH. A pessoa toca no próprio nome e olha para a câmera;
     // o servidor compara o rosto com o cadastrado. Ninguém de fora do Administrador/RH registra batida de outra pessoa.
-    const ehGestorPonto = perfil.papel === 'owner' || perfil.papel === 'rh';
     async function pessoaDaEmpresa(perfilId: unknown) {
       if (typeof perfilId !== 'string' || !/^[0-9a-f-]{36}$/i.test(perfilId)) return null;
       const { data } = await principalAdmin.from('perfis').select('id, nome, empresa_id, desativado').eq('id', perfilId).maybeSingle();
@@ -563,10 +746,18 @@ serve(async (req: Request) => {
     }
 
     if (action === 'tablet_bater') {
-      if (!ehGestorPonto) return jsonResponse({ error: 'O tablet de ponto precisa estar aberto com a conta do Administrador ou do RH.' }, 403);
+      const esc = await escopoPonto();
+      if (!esc) return jsonResponse({ error: 'O tablet de ponto precisa estar aberto com a conta do Administrador, do RH ou do responsável da filial.' }, 403);
       const pessoa = await pessoaDaEmpresa(body.perfilId);
       if (!pessoa) return jsonResponse({ error: 'Pessoa não encontrada nesta empresa (ou desligada).' }, 404);
-      const confirmadoRh = body.confirmadoRh === true; // o tablet só está aberto com conta de Administrador/RH (ehGestorPonto)
+      if (!podeCuidarDe(esc, pessoa.id)) return jsonResponse({ error: 'Esta pessoa não é da sua filial.' }, 403);
+      const confirmadoRh = body.confirmadoRh === true; // o tablet só abre com Administrador, RH ou responsável da filial (escopoPonto)
+      if (confirmadoRh) {
+        const filialPin = await filialDoPedido(esc);
+        if (filialPin === 'invalida') return jsonResponse({ error: 'Filial não encontrada.' }, 404);
+        const erroPin = await conferirPinTablet(body.pin, filialPin); // o RH confirma digitando o PIN (da empresa ou da filial)
+        if (erroPin) return erroPin;
+      }
       const vivo = body.descritor;
       if (!confirmadoRh && !descritorValido(vivo)) return jsonResponse({ error: 'Não encontrei um rosto na foto. Olhe para a câmera e tente de novo.', codigo: 'sem_rosto' }, 400);
       const foto = body.fotoBase64 ? lerImagemBase64(body.fotoBase64) : null;
@@ -647,10 +838,12 @@ serve(async (req: Request) => {
     }
 
     if (action === 'rosto_cadastrar') {
-      if (!ehGestorPonto) return jsonResponse({ error: 'Só o Administrador ou o RH cadastram rostos.' }, 403);
+      const esc = await escopoPonto();
+      if (!esc) return jsonResponse({ error: 'Só o Administrador, o RH ou o responsável da filial cadastram rostos.' }, 403);
       if (body.consentimento !== true) return jsonResponse({ error: 'A pessoa precisa aceitar o termo antes do cadastro do rosto.', codigo: 'sem_consentimento' }, 400);
       const pessoa = await pessoaDaEmpresa(body.perfilId);
       if (!pessoa) return jsonResponse({ error: 'Pessoa não encontrada nesta empresa (ou desligada).' }, 404);
+      if (!podeCuidarDe(esc, pessoa.id)) return jsonResponse({ error: 'Esta pessoa não é da sua filial.' }, 403);
       const problema = conferirAmostrasCadastro(body.amostras);
       if (problema) return jsonResponse({ error: problema, codigo: 'amostras_invalidas' }, 400);
       const amostras = body.amostras as number[][];
@@ -690,18 +883,21 @@ serve(async (req: Request) => {
     }
 
     if (action === 'rosto_lista') {
-      if (!ehGestorPonto) return jsonResponse({ error: 'Sem permissão.' }, 403);
+      const esc = await escopoPonto();
+      if (!esc) return jsonResponse({ error: 'Sem permissão.' }, 403);
       const { data, error } = await ponto.from('rostos_ponto').select('perfil_id, atualizado_em').eq('empresa_id', perfil.empresa_id);
       if (error) return jsonResponse({ rostos: [], faltaSql: true });
-      return jsonResponse({ rostos: (data || []).map((r) => ({ perfilId: r.perfil_id, atualizadoEm: r.atualizado_em })) });
+      return jsonResponse({ rostos: (data || []).filter((r) => podeCuidarDe(esc, r.perfil_id)).map((r) => ({ perfilId: r.perfil_id, atualizadoEm: r.atualizado_em })) });
     }
 
     if (action === 'rosto_apagar') {
-      if (!ehGestorPonto) return jsonResponse({ error: 'Só o Administrador ou o RH apagam rostos.' }, 403);
+      const esc = await escopoPonto();
+      if (!esc) return jsonResponse({ error: 'Só o Administrador, o RH ou o responsável da filial apagam rostos.' }, 403);
       if (typeof body.perfilId !== 'string') return jsonResponse({ error: 'perfilId é obrigatório.' }, 400);
       // vale também para pessoa já desligada (o rosto é apagado no desligamento)
       const { data: alvo } = await principalAdmin.from('perfis').select('empresa_id').eq('id', body.perfilId).maybeSingle();
       if (alvo && alvo.empresa_id !== perfil.empresa_id) return jsonResponse({ error: 'Pessoa de outra empresa.' }, 403);
+      if (!esc.tudo && !esc.membros.has(body.perfilId)) return jsonResponse({ error: 'Esta pessoa não é da sua filial.' }, 403);
       const { data: linha } = await ponto
         .from('rostos_ponto')
         .select('foto_path')
@@ -714,7 +910,8 @@ serve(async (req: Request) => {
     }
 
     if (action === 'rosto_pendentes') {
-      if (!ehGestorPonto) return jsonResponse({ error: 'Só o RH ou o Administrador conferem as batidas do tablet.' }, 403);
+      const esc = await escopoPonto();
+      if (!esc) return jsonResponse({ error: 'Só o RH, o Administrador ou o responsável da filial conferem as batidas do tablet.' }, 403);
       const { data: regs, error } = await ponto
         .from('registros_ponto')
         .select('id, perfil_id, tipo, registrado_em, selfie_path, rosto_status, rosto_distancia')
@@ -723,7 +920,8 @@ serve(async (req: Request) => {
         .order('registrado_em', { ascending: true })
         .limit(100);
       if (error) return jsonResponse({ pendentes: [], faltaSql: true });
-      const ids = [...new Set((regs || []).map((r) => r.perfil_id))];
+      const meus = (regs || []).filter((r) => podeCuidarDe(esc, r.perfil_id));
+      const ids = [...new Set(meus.map((r) => r.perfil_id))];
       const { data: perfis } = ids.length ? await principalAdmin.from('perfis').select('id, nome').in('id', ids) : { data: [] };
       const nomePorId = Object.fromEntries((perfis || []).map((p: { id: string; nome: string }) => [p.id, p.nome]));
       const { data: refs } = ids.length
@@ -733,7 +931,7 @@ serve(async (req: Request) => {
       const assinar = async (caminho: string | null | undefined) =>
         caminho ? (await ponto.storage.from('selfies-ponto').createSignedUrl(caminho, 3600)).data?.signedUrl || null : null;
       const pendentes = await Promise.all(
-        (regs || []).map(async (r) => ({
+        meus.map(async (r) => ({
           id: r.id,
           perfilId: r.perfil_id,
           nome: nomePorId[r.perfil_id] || 'Conta removida',
@@ -748,14 +946,15 @@ serve(async (req: Request) => {
     }
 
     if (action === 'rosto_decidir') {
-      if (!ehGestorPonto) return jsonResponse({ error: 'Só o RH ou o Administrador conferem as batidas do tablet.' }, 403);
+      const esc = await escopoPonto();
+      if (!esc) return jsonResponse({ error: 'Só o RH, o Administrador ou o responsável da filial conferem as batidas do tablet.' }, 403);
       if (body.decisao !== 'aprovar' && body.decisao !== 'recusar') return jsonResponse({ error: 'Decisão inválida.' }, 400);
       const { data: reg } = await ponto
         .from('registros_ponto')
         .select('id, empresa_id, perfil_id, tipo, registrado_em, selfie_path, rosto_status, rosto_distancia, registrado_por, conferencia_rosto')
         .eq('id', body.registroId)
         .maybeSingle();
-      if (!reg || reg.empresa_id !== perfil.empresa_id || reg.conferencia_rosto !== 'pendente') {
+      if (!reg || reg.empresa_id !== perfil.empresa_id || reg.conferencia_rosto !== 'pendente' || !podeCuidarDe(esc, reg.perfil_id)) {
         return jsonResponse({ error: 'Batida não encontrada ou já conferida.' }, 404);
       }
       const competencia = `${diaLocal(reg.registrado_em).slice(0, 7)}-01`;
@@ -873,20 +1072,27 @@ serve(async (req: Request) => {
     }
 
     if (action === 'semana') {
-      if (perfil.papel !== 'owner' && perfil.papel !== 'rh') {
-        return jsonResponse({ error: 'Só RH ou Administrador podem exportar o consolidado da empresa.' }, 403);
-      }
+      const esc = await escopoPonto(); // Administrador/RH: a empresa toda; responsável de filial: só a filial dele
+      if (!esc) return jsonResponse({ error: 'Só RH, Administrador ou o responsável da filial podem ver o consolidado.' }, 403);
       const inicio = body.inicioISO;
       const fim = body.fimISO;
       if (!inicio || !fim) return jsonResponse({ error: 'inicioISO e fimISO são obrigatórios.' }, 400);
-      const { data: registros, error } = await ponto
-        .from('registros_ponto')
-        .select('id, perfil_id, tipo, registrado_em')
-        .eq('empresa_id', perfil.empresa_id)
-        .gte('registrado_em', inicio)
-        .lt('registrado_em', fim)
-        .order('registrado_em', { ascending: true });
-      if (error) return jsonResponse({ error: error.message }, 500);
+      // O banco devolve no máximo 1.000 linhas por vez: busca em partes até acabar (um mês de empresa grande passa disso).
+      const registros: { id: string; perfil_id: string; tipo: string; registrado_em: string }[] = [];
+      for (let de = 0; ; de += 1000) {
+        const { data: parte, error } = await ponto
+          .from('registros_ponto')
+          .select('id, perfil_id, tipo, registrado_em')
+          .eq('empresa_id', perfil.empresa_id)
+          .gte('registrado_em', inicio)
+          .lt('registrado_em', fim)
+          .order('registrado_em', { ascending: true })
+          .order('id', { ascending: true })
+          .range(de, de + 999);
+        if (error) return jsonResponse({ error: error.message }, 500);
+        registros.push(...(parte || []).filter((r) => podeCuidarDe(esc, r.perfil_id)));
+        if (!parte || parte.length < 1000 || de >= 200000) break;
+      }
 
       // Nomes vêm do projeto PRINCIPAL — usa service_role dele (mesma
       // função, então mesmo projeto) só pra ver todo mundo da empresa,
@@ -1010,6 +1216,58 @@ serve(async (req: Request) => {
       return jsonResponse({ id: data.id });
     }
 
+    // ---- O RH (ou Administrador) lança a justificativa de outra pessoa (ex.: avisou que foi ao médico) ----
+    // e já decide: aceita (abona o dia), não aceita, ou deixa para decidir depois.
+    if (action === 'justificativa_lancar_rh') {
+      const esc = await escopoPonto(); // Administrador/RH: qualquer pessoa; responsável de filial: só as da filial
+      if (!esc) return jsonResponse({ error: 'Só o RH, o Administrador ou o responsável da filial lançam justificativas pelos colaboradores.' }, 403);
+      const problema = problemaNaJustificativaRh(body);
+      if (problema) return jsonResponse({ error: problema }, 400);
+      const { data: alvo } = await principalAdmin.from('perfis').select('id, nome, empresa_id, desativado').eq('id', body.perfilId).maybeSingle();
+      if (!alvo || alvo.empresa_id !== perfil.empresa_id) return jsonResponse({ error: 'Pessoa não encontrada nesta empresa.' }, 404);
+      if (!podeCuidarDe(esc, alvo.id)) return jsonResponse({ error: 'Esta pessoa não é da sua filial.' }, 403);
+      const competenciaDoDia = `${String(body.dataRef).slice(0, 7)}-01`;
+      const { data: fechada } = await ponto
+        .from('competencias_fechadas')
+        .select('reaberto')
+        .eq('empresa_id', perfil.empresa_id)
+        .eq('competencia', competenciaDoDia)
+        .maybeSingle();
+      if (fechada && !fechada.reaberto) return jsonResponse({ error: 'Esta competência já está fechada. Reabra antes de lançar a justificativa.' }, 409);
+      let atestadoPath: string | null = null;
+      if (body.atestadoBase64) {
+        const foto = lerImagemBase64(body.atestadoBase64);
+        if (!foto) return jsonResponse({ error: 'A foto do atestado não é uma imagem válida (JPG, PNG ou WebP, até 5 MB).' }, 400);
+        const nome = `${perfil.empresa_id}/${alvo.id}/${Date.now()}-rh.${foto.ext}`;
+        const up = await ponto.storage.from('atestados-ponto').upload(nome, foto.bytes, { contentType: foto.mediaType, upsert: false });
+        if (up.error) return jsonResponse({ error: 'Não foi possível guardar a foto do atestado. Tente de novo.' }, 500);
+        atestadoPath = nome;
+      }
+      const status = body.decisao === 'aceitar' ? 'aprovada' : body.decisao === 'recusar' ? 'rejeitada' : 'pendente';
+      const decidida = status !== 'pendente';
+      const { data, error } = await ponto
+        .from('justificativas_ponto')
+        .insert({
+          empresa_id: perfil.empresa_id,
+          perfil_id: alvo.id,
+          colaborador_id: typeof body.colaboradorId === 'string' ? body.colaboradorId : null,
+          tipo: body.tipo,
+          data_ref: body.dataRef,
+          motivo: String(body.motivo).trim().slice(0, 500),
+          hora_ajuste: body.tipo === 'ajuste_ponto' ? body.horaAjuste || null : null,
+          qtd_dias: ['falta', 'atestado'].includes(body.tipo) ? Number(body.qtdDias) || 1 : 1,
+          atestado_path: atestadoPath,
+          status,
+          motivo_decisao: `Lançada pelo ${esc.tudo ? 'RH' : 'responsável da filial'}${body.motivoDecisao ? `: ${String(body.motivoDecisao).trim().slice(0, 300)}` : ''}`,
+          decidido_por: decidida ? perfil.id : null,
+          decidido_em: decidida ? new Date().toISOString() : null,
+        })
+        .select('id, status')
+        .single();
+      if (error) return jsonResponse({ error: error.message }, 500);
+      return jsonResponse({ id: data.id, status: data.status, nome: alvo.nome });
+    }
+
     if (action === 'justificativa_minhas') {
       // O colaborador vê as próprias justificativas.
       const { data, error } = await ponto
@@ -1099,7 +1357,9 @@ serve(async (req: Request) => {
 
     if (action === 'justificativa_pendentes') {
       // Gestor/RH vê as pendentes da empresa pra aprovar. (owner/rh/lider)
-      if (!['owner', 'rh', 'lider'].includes(perfil.papel)) {
+      // Responsável de filial (com outro papel): vê só as da filial dele.
+      const escJ = ['owner', 'rh', 'lider'].includes(perfil.papel) ? null : await escopoPonto();
+      if (!['owner', 'rh', 'lider'].includes(perfil.papel) && !escJ) {
         return jsonResponse({ error: 'Sem permissão para ver justificativas da equipe.' }, 403);
       }
       const filtro = body.status || 'pendente';
@@ -1109,8 +1369,9 @@ serve(async (req: Request) => {
         .eq('empresa_id', perfil.empresa_id)
         .order('criado_em', { ascending: false });
       if (filtro !== 'todas') q = q.eq('status', filtro);
-      const { data: js, error } = await q;
+      const { data: jsTodas, error } = await q;
       if (error) return jsonResponse({ error: error.message }, 500);
+      const js = escJ ? (jsTodas || []).filter((j) => podeCuidarDe(escJ, j.perfil_id)) : jsTodas;
 
       // Resolve nomes e, se houver atestado, uma URL assinada temporária.
       const ids = [...new Set((js || []).map((j) => j.perfil_id))];
@@ -1149,8 +1410,13 @@ serve(async (req: Request) => {
 
     if (action === 'justificativa_decidir') {
       // Gestor/RH aprova ou rejeita.
-      if (!['owner', 'rh', 'lider'].includes(perfil.papel)) {
+      const escD = ['owner', 'rh', 'lider'].includes(perfil.papel) ? null : await escopoPonto();
+      if (!['owner', 'rh', 'lider'].includes(perfil.papel) && !escD) {
         return jsonResponse({ error: 'Sem permissão para decidir justificativas.' }, 403);
+      }
+      if (escD) {
+        const { data: jAlvo } = await ponto.from('justificativas_ponto').select('perfil_id').eq('id', body.justificativaId).eq('empresa_id', perfil.empresa_id).maybeSingle();
+        if (!jAlvo || !podeCuidarDe(escD, jAlvo.perfil_id)) return jsonResponse({ error: 'Esta justificativa não é da sua filial.' }, 403);
       }
       const novoStatus = body.aprovar ? 'aprovada' : 'rejeitada';
       const { error } = await ponto
@@ -1177,9 +1443,8 @@ serve(async (req: Request) => {
       // Relatório semanal (RH/owner): todos os abonos da empresa no período,
       // com o perfil_id de cada um, pra casar com cada pessoa da grade.
       if (body.todaEmpresa) {
-        if (!['owner', 'rh'].includes(perfil.papel)) {
-          return jsonResponse({ error: 'Sem permissão.' }, 403);
-        }
+        const esc = await escopoPonto(); // responsável de filial: só os abonos da filial dele
+        if (!esc) return jsonResponse({ error: 'Sem permissão.' }, 403);
         const { data, error } = await ponto
           .from('justificativas_ponto')
           .select('data_ref, tipo, perfil_id')
@@ -1188,7 +1453,7 @@ serve(async (req: Request) => {
           .gte('data_ref', inicio.slice(0, 10))
           .lte('data_ref', fim.slice(0, 10));
         if (error) return jsonResponse({ error: error.message }, 500);
-        return jsonResponse({ abonos: data || [] });
+        return jsonResponse({ abonos: (data || []).filter((a) => podeCuidarDe(esc, a.perfil_id)) });
       }
 
       // Se pediu de um perfil específico, precisa ser owner/rh; senão, retorna os do próprio.

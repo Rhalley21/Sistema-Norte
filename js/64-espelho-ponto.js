@@ -79,6 +79,7 @@ function montarEspelho({ jornada, perfilId, admissao, registros, abonos, compete
     };
     const obs = [];
     if (jd && jd.trabalha === false) obs.push(textoFolga(jd));
+    if (jd && jd.emRota) obs.push(jd.obsRota ? `Em rota: ${jd.obsRota}` : 'Em rota');
     if (abono) obs.push(TIPOS_ABONO[abono] || 'Abonado');
     if (doDia.length) {
       totais.diasTrabalhados++;
@@ -100,6 +101,12 @@ function montarEspelho({ jornada, perfilId, admissao, registros, abonos, compete
           linha.extra = formatarMinutos(Math.round(an.extraMin));
         }
       }
+    } else if (jd && jd.emRota && jd.trabalha !== false) {
+      // motorista em rota (marcado pelo RH) e sem batida: conta as horas da jornada do dia, sem falta
+      const min = minutosDaJornadaDoDia(jd);
+      totais.trabalhadoMin += min;
+      totais.diasEmRota = (totais.diasEmRota || 0) + 1;
+      linha.trabalhado = formatarMinutos(min);
     } else if (jd && jd.trabalha !== false && !abono && dia <= hojeISO && (!admissao || dia >= admissao)) {
       // cadastro antigo (sem a semana): fim de semana não conta falta
       const fimDeSemana = !jornada.semana && [0, 6].includes(diaDaSemanaISO(dia));
@@ -118,12 +125,13 @@ function montarEspelho({ jornada, perfilId, admissao, registros, abonos, compete
 function pessoasDoEspelho() {
   return (state.colaboradores || [])
     .filter((c) => !c.inativo && !c.anonimizado && c.perfilId)
+    .filter((c) => typeof noMeuEscopoDoPonto !== 'function' || noMeuEscopoDoPonto(c)) // responsável de filial: só a filial
     .sort((a, b) => (a.nome || '').localeCompare(b.nome || '', 'pt-BR'));
 }
 
 function renderCardEspelhoPonto() {
   const pessoas = pessoasDoEspelho();
-  const padrao = mesAnteriorISO(hojeLocalISO());
+  const padrao = hojeLocalISO().slice(0, 7); // o mês atual (o anterior se escolhe no campo)
   return `
     <div class="card">
       <h3>Espelho de ponto do mês <small>Uma página por pessoa, com as batidas e o espaço para assinar</small></h3>
@@ -173,6 +181,14 @@ async function gerarEspelhoPonto(modo) {
     }
     const porPerfil = {};
     (resp.data.registros || []).forEach((r) => (porPerfil[r.perfil_id] = porPerfil[r.perfil_id] || []).push(r));
+    const totalBatidas = pessoas.reduce((t, c) => t + (porPerfil[c.perfilId] || []).length, 0);
+    if (
+      !totalBatidas &&
+      !confirm(
+        `Não tem nenhuma batida em ${textoCompetencia(competencia)} para ${pessoas.length === 1 ? pessoas[0].nome : 'essas pessoas'}. Confira se o mês está certo. Gerar mesmo assim (com as folhas em branco)?`
+      )
+    )
+      return;
     const abonos = {};
     if (!respAbonos.error && respAbonos.data && !respAbonos.data.error)
       (respAbonos.data.abonos || []).forEach(

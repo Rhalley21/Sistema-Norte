@@ -3387,3 +3387,57 @@ td.col-acoes {
     grid-template-columns: 1fr;
   }
 }
+
+/* Motoristas em rota (v0.140.0) */
+.rota-hoje {
+  color: #1f7a4d;
+}
+
+/* Justificativas lançadas pelo RH (v0.141.0) */
+.just-resultados {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.just-decisao {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.just-opcao {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+  font-weight: normal;
+  margin: 0;
+}
+.just-opcao.ativa {
+  border-color: var(--primaria);
+  box-shadow: inset 0 0 0 1px var(--primaria);
+}
+.just-opcao small {
+  color: var(--ink-faint);
+}
+@media (max-width: 640px) {
+  .just-decisao {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Filiais (v0.142.0) */
+.filial-inativa {
+  opacity: 0.6;
+}
+.tabela-filiais select {
+  min-width: 200px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  font: inherit;
+}
