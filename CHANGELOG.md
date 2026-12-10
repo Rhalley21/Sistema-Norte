@@ -5,6 +5,11 @@ de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
 
+## v0.142.1 — Tablet: "Mais opções"
+
+- No tablet, o botão **Mais opções** (pede o PIN) abre, sem sair do modo tablet: **Cadastrar rostos**, **Justificativas**, **Motoristas em rota**, **Espelho de ponto** e, para Administrador/RH, **Filiais**; e **Sair do modo tablet**. O responsável de filial vê as mesmas, menos Filiais, só com as pessoas dele.
+- Fica liberado enquanto alguém mexe; depois de 5 minutos parado, o tablet volta sozinho para a lista de nomes e pede o PIN de novo.
+
 ## v0.142.0 — Filiais
 
 - Nova tela **Pessoas → Filiais** (Administrador e RH): cria a filial (nome, cidade), escolhe o **responsável** (uma conta da empresa), define **quem trabalha em cada filial** e, só o Administrador, o **PIN do tablet da filial**.

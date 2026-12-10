@@ -890,3 +890,67 @@ test('tablet antigo (PIN guardado no aparelho): enquanto a empresa não tem PIN,
   await n2.runA('await confirmarPinTablet()');
   assert.equal(n2.run('modoTabletAtivo()'), true);
 });
+
+// ---------------- "Mais opções" dentro do tablet ----------------
+test('Mais opções: só com o PIN; abre justificativas, motoristas, espelho e (RH) filiais dentro do tablet', async () => {
+  const m = montar({ guardado: JSON.stringify({ empresaId: 'emp-1', ativo: true }) });
+  servidorPin(m, '2580');
+  for (const f of [
+    'js/61-jornada-dia.js',
+    'js/62-folgas-feriados.js',
+    'js/64-espelho-ponto.js',
+    'js/65-em-rota.js',
+    'js/38-justificativas.js',
+    'js/66-justificativas-rh.js',
+    'js/67-filiais.js',
+  ])
+    vm.runInContext(ler(f), m.ctx, { filename: f });
+  m.run("_filiais = []; var _perfisEmpresa = []; hojeLocalISO = () => '2026-12-10'; _justifPendJaCarregou = true;");
+  assert.match(m.run('pageTabletPonto()'), /pedirPinTablet\('gestao'\)">Mais opções/);
+  m.run("abrirOpcaoGestaoTablet('justificativas')");
+  assert.equal(m.run('_tab.tela'), 'pin', 'sem o PIN, pede o PIN');
+  m.run(
+    "pedirPinTablet('gestao'); digitarPinTablet(1); digitarPinTablet(1); digitarPinTablet(1); digitarPinTablet(1);"
+  );
+  await m.runA('await confirmarPinTablet()');
+  assert.equal(m.run('_tab.tela'), 'pin', 'PIN errado não abre');
+  m.run('digitarPinTablet(2); digitarPinTablet(5); digitarPinTablet(8); digitarPinTablet(0);');
+  await m.runA('await confirmarPinTablet()');
+  assert.equal(m.run('_tab.tela'), 'gestao');
+  const menu = m.run('renderTelaTablet()');
+  for (const r of [
+    'Cadastrar rostos',
+    'Justificativas',
+    'Motoristas em rota',
+    'Espelho de ponto',
+    'Filiais',
+    'Sair do modo tablet',
+  ])
+    assert.ok(menu.includes(r), r);
+  for (const [id, titulo] of [
+    ['justificativas', 'Justificativas'],
+    ['em_rota', 'Motoristas em rota'],
+    ['espelho', 'Espelho de ponto'],
+    ['filiais', 'Filiais'],
+  ]) {
+    m.run(`abrirOpcaoGestaoTablet('${id}')`);
+    const html = m.run('renderTelaTablet()');
+    assert.match(html, new RegExp(`<h1>${titulo}</h1>`), id);
+    assert.match(html, /Voltar ao ponto/);
+  }
+  // 5 minutos parado: volta para a lista e pede o PIN de novo
+  m.run('_gestaoAte = Date.now() - 1');
+  m.run("abrirOpcaoGestaoTablet('espelho')");
+  assert.equal(m.run('_tab.tela'), 'pin');
+  assert.equal(m.run('_tab.pinPara'), 'gestao');
+});
+
+test('Mais opções: o responsável de filial não vê "Filiais"', () => {
+  const m = montar({ papel: 'colaborador', guardado: JSON.stringify({ empresaId: 'emp-1', ativo: true }) });
+  vm.runInContext(ler('js/67-filiais.js'), m.ctx);
+  m.run("_filiais = [{ id: 'F1', nome: 'Filial', responsavel_perfil_id: 'dono', ativa: true }];");
+  const ids = plano(m.run('opcoesGestaoTablet().map((o) => o.id)'));
+  assert.deepEqual(ids, ['rostos', 'justificativas', 'em_rota', 'espelho']);
+  m.run("_gestaoAte = Date.now() + 60000; abrirOpcaoGestaoTablet('filiais')");
+  assert.notEqual(m.run('_tab.pagina'), 'filiais');
+});

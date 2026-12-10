@@ -166,22 +166,85 @@ async function confirmarPinTablet() {
       _tab.msg = r.erro;
       return render();
     }
-    if (_tab.pinPara === 'sair') {
-      try {
-        localStorage.removeItem(TABLET_CHAVE);
-      } catch (e) {
-        /* nada a fazer */
-      }
-      registrarAuditoria('ponto.tablet_desativado', {});
-      _tab = novoEstadoTablet();
-      state.route = 'dashboard';
-      return render();
-    }
+    if (_tab.pinPara === 'sair') return sairDoModoTablet();
+    if (_tab.pinPara === 'gestao') return abrirGestaoTablet();
     abrirCadastroRostos();
   } finally {
     _tab.ocupadoPin = false;
   }
 }
+function sairDoModoTablet() {
+  try {
+    localStorage.removeItem(TABLET_CHAVE);
+  } catch (e) {
+    /* nada a fazer */
+  }
+  registrarAuditoria('ponto.tablet_desativado', {});
+  _tab = novoEstadoTablet();
+  _gestaoAte = 0;
+  state.route = 'dashboard';
+  render();
+}
+
+// ---------- "Mais opções" do tablet (depois do PIN) ----------
+// Abre, dentro do próprio tablet, as telas de quem cuida do ponto: cadastrar rostos, justificativas, motoristas em
+// rota, espelho de ponto e (Administrador/RH) filiais. Fica liberado enquanto alguém mexe; 5 minutos parado e o
+// tablet volta sozinho para a lista de nomes (e pede o PIN de novo).
+const GESTAO_TABLET_MIN = 5;
+let _gestaoAte = 0;
+let _gestaoTimer = null;
+function gestaoTabletLiberada() {
+  return _gestaoAte > Date.now();
+}
+function opcoesGestaoTablet() {
+  const rh = ['owner', 'rh'].includes(meuPapelReal);
+  return [
+    { id: 'rostos', rotulo: 'Cadastrar rostos', frase: 'Rosto de cada pessoa, com o termo' },
+    { id: 'justificativas', rotulo: 'Justificativas', frase: 'Médico, falta, atraso, esqueceu de bater' },
+    { id: 'em_rota', rotulo: 'Motoristas em rota', frase: 'Quem está viajando' },
+    { id: 'espelho', rotulo: 'Espelho de ponto', frase: 'Imprimir o mês' },
+    ...(rh && typeof pageFiliais === 'function'
+      ? [{ id: 'filiais', rotulo: 'Filiais', frase: 'Responsáveis, pessoas e PIN' }]
+      : []),
+  ];
+}
+function abrirGestaoTablet() {
+  pararCameraTablet();
+  _gestaoAte = Date.now() + GESTAO_TABLET_MIN * 60000;
+  if (!_gestaoTimer)
+    _gestaoTimer = setInterval(() => {
+      if (
+        _gestaoAte &&
+        !gestaoTabletLiberada() &&
+        ['gestao', 'gestao_pagina', 'cadastro_lista', 'cadastro_termo', 'cadastro_ok'].includes(_tab.tela)
+      ) {
+        _gestaoAte = 0;
+        voltarListaTablet();
+      }
+    }, 30000);
+  _tab = { ...novoEstadoTablet(), tela: 'gestao' };
+  render();
+}
+function abrirOpcaoGestaoTablet(id) {
+  if (!gestaoTabletLiberada()) return pedirPinTablet('gestao');
+  _gestaoAte = Date.now() + GESTAO_TABLET_MIN * 60000;
+  if (id === 'rostos') return abrirCadastroRostos();
+  if (!opcoesGestaoTablet().some((o) => o.id === id)) return;
+  _tab = { ...novoEstadoTablet(), tela: 'gestao_pagina', pagina: id };
+  render();
+}
+function paginaGestaoTablet(id) {
+  if (id === 'justificativas') return pageJustificativasRh();
+  if (id === 'em_rota') return pageEmRota();
+  if (id === 'espelho') return pageEspelhoPonto();
+  if (id === 'filiais' && ['owner', 'rh'].includes(meuPapelReal)) return pageFiliais();
+  return '';
+}
+// qualquer toque nas telas de gestão renova os 5 minutos
+function renovarGestaoTablet() {
+  if (gestaoTabletLiberada()) _gestaoAte = Date.now() + GESTAO_TABLET_MIN * 60000;
+}
+
 function voltarListaTablet() {
   pararCameraTablet();
   const rostos = _tab.rostos;
@@ -625,8 +688,7 @@ function pageTabletPonto() {
         })()}</div></div>
       ${
         ['lista', 'resultado'].includes(_tab.tela)
-          ? `<div class="tab-acoes"><button class="btn btn-ghost btn-sm" onclick="pedirPinTablet('cadastro')">Cadastrar rostos</button>
-             <button class="btn btn-ghost btn-sm" onclick="pedirPinTablet('sair')">Sair do modo tablet</button></div>`
+          ? `<div class="tab-acoes"><button class="btn btn-ghost btn-sm" onclick="pedirPinTablet('gestao')">Mais opções</button></div>`
           : ''
       }
     </div>`;
@@ -656,6 +718,32 @@ function renderTelaTablet() {
         <p>${escaparHtml(r.nome)}</p>
         ${r.confirmadoRh ? '<p class="small-muted">Confirmada pelo RH.</p>' : ''}
         <button class="btn btn-primary" onclick="voltarListaTablet()">Pronto</button>
+      </div>`;
+  }
+  if (t.tela === 'gestao') {
+    return `
+      <div class="tab-gestao">
+        <div class="tab-gestao-barra"><h2 style="margin:0;">Mais opções</h2><button class="btn btn-primary" onclick="_gestaoAte=0;voltarListaTablet()">Voltar ao ponto</button></div>
+        <div class="tab-gestao-opcoes">${opcoesGestaoTablet()
+          .map(
+            (o) =>
+              `<button class="tab-gestao-opcao" onclick="abrirOpcaoGestaoTablet('${o.id}')"><b>${escaparHtml(o.rotulo)}</b><small>${escaparHtml(o.frase)}</small></button>`
+          )
+          .join('')}</div>
+        <p class="small-muted">Fica liberado enquanto você mexe. Depois de ${GESTAO_TABLET_MIN} minutos parado, o tablet volta para a lista de nomes.</p>
+        <button class="btn btn-ghost btn-sm" onclick="sairDoModoTablet()">Sair do modo tablet</button>
+      </div>`;
+  }
+  if (t.tela === 'gestao_pagina') {
+    if (!gestaoTabletLiberada()) {
+      setTimeout(voltarListaTablet, 0);
+      return '';
+    }
+    renovarGestaoTablet();
+    return `
+      <div class="tab-gestao-pagina">
+        <div class="tab-gestao-barra"><button class="btn btn-ghost btn-sm" onclick="abrirGestaoTablet()">← Mais opções</button><button class="btn btn-primary btn-sm" onclick="_gestaoAte=0;voltarListaTablet()">Voltar ao ponto</button></div>
+        ${paginaGestaoTablet(t.pagina)}
       </div>`;
   }
   if (t.tela === 'escolher') {
@@ -708,7 +796,7 @@ function renderTelaTablet() {
     const teclas = [1, 2, 3, 4, 5, 6, 7, 8, 9, 'apagar', 0, 'ok'];
     return `
       <div class="tab-pin">
-        <h2>${t.pinPara === 'sair' ? 'Sair do modo tablet' : t.pinPara === 'confirmar' ? `RH: confirmar a batida de ${escaparHtml(t.pessoa?.nome || '')}` : 'Cadastrar rostos'}</h2>
+        <h2>${t.pinPara === 'sair' ? 'Sair do modo tablet' : t.pinPara === 'confirmar' ? `RH: confirmar a batida de ${escaparHtml(t.pessoa?.nome || '')}` : t.pinPara === 'gestao' ? 'Mais opções' : 'Cadastrar rostos'}</h2>
         <p class="small-muted">${t.pinPara === 'confirmar' ? 'Só o RH ou o Administrador, com a pessoa presente. Digite o PIN do tablet.' : 'Digite o PIN do tablet.'}</p>
         <div class="tab-pin-pontos" aria-label="${t.pin.length} números digitados">${'●'.repeat(t.pin.length) || '&nbsp;'}</div>
         ${t.msg ? `<div class="tab-msg tab-msg-erro">${escaparHtml(t.msg)}</div>` : ''}
@@ -731,7 +819,7 @@ function renderTelaTablet() {
       <div class="tab-cadastro">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <h2 style="margin:0;">Cadastrar rostos</h2>
-          <button class="btn btn-primary btn-sm" onclick="voltarListaTablet()">Voltar ao ponto</button>
+          <span style="display:flex;gap:8px;">${gestaoTabletLiberada() ? '<button class="btn btn-ghost btn-sm" onclick="abrirGestaoTablet()">← Mais opções</button>' : ''}<button class="btn btn-primary btn-sm" onclick="_gestaoAte=0;voltarListaTablet()">Voltar ao ponto</button></span>
         </div>
         <p class="small-muted">Com a pessoa presente. Ela lê e aceita o termo no tablet antes da foto. ${t.rostos ? `${com} de ${pessoas.length} com rosto cadastrado.` : 'Carregando…'}</p>
         ${t.msg ? `<div class="notice info">${escaparHtml(t.msg)}</div>` : ''}

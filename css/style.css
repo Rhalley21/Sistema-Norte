@@ -3441,3 +3441,47 @@ td.col-acoes {
   background: #fff;
   font: inherit;
 }
+
+/* Tablet: "Mais opções" (v0.142.1) */
+.tab-gestao {
+  max-width: 760px;
+  margin: 0 auto;
+}
+.tab-gestao-barra {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.tab-gestao-opcoes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.tab-gestao-opcao {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-height: 88px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  font: inherit;
+  font-size: 17px;
+  color: var(--primaria);
+  text-align: left;
+  cursor: pointer;
+}
+.tab-gestao-opcao small {
+  color: var(--ink-faint);
+  font-size: 13px;
+}
+.tab-gestao-opcao:active,
+.tab-gestao-opcao:focus-visible {
+  outline: 3px solid var(--primaria);
+}
