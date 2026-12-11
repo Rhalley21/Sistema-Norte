@@ -5,6 +5,16 @@ de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
 
+## v0.142.3 — Menu mais limpo
+
+- **Filiais**, **Espelho de ponto**, **Justificativas** e **Motoristas em rota** saíram do menu da esquerda e ficam só no **Mais opções** do tablet de ponto (com o PIN). O menu continua com Colaboradores, Ponto, Tablet de ponto, Conferência de ponto e Folgas e feriados.
+
+## v0.142.2 — Cadastro: pessoa ficava "Sem acesso"
+
+- **Corrigido:** no modo Somente ponto, a conta da pessoa era criada, mas às vezes o vínculo se perdia (a lista era recarregada ou combinada com o servidor durante a espera) e ela aparecia como "Sem acesso", fora do tablet. Agora o vínculo vai sempre para a pessoa que está na lista naquele momento, e a pessoa é gravada antes de a conta ser criada.
+- **Corrigido:** quando o servidor recusava, o motivo verdadeiro se perdia ("non-2xx"), e um login repetido não era trocado por outro. Agora o motivo aparece e o login repetido é trocado sozinho.
+- Quem está "Sem acesso" tem o botão **Criar acesso** na própria linha (um clique, sem digitar login), e o aviso no alto da lista tem **Criar o acesso de todas**, com a lista de logins e senhas para anotar ou imprimir.
+
 ## v0.142.1 — Tablet: "Mais opções"
 
 - No tablet, o botão **Mais opções** (pede o PIN) abre, sem sair do modo tablet: **Cadastrar rostos**, **Justificativas**, **Motoristas em rota**, **Espelho de ponto** e, para Administrador/RH, **Filiais**; e **Sair do modo tablet**. O responsável de filial vê as mesmas, menos Filiais, só com as pessoas dele.

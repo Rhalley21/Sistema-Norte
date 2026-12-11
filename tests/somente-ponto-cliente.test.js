@@ -215,7 +215,7 @@ test('cadastrar pessoa sem usuário: o acesso é criado na hora (login automáti
   assert.match(pedidos[0][1].login, /^mariasouza\d{4}$/);
   assert.equal(pedidos[0][1].papel, 'colaborador');
   assert.equal(c.perfilId, 'perfil-novo');
-  assert.equal(salvou, 1);
+  assert.equal(salvou, 2, 'grava a pessoa antes de criar a conta e de novo com o vínculo');
   assert.equal(m.run('_criarAcessoColabId'), c.id);
   assert.equal(m.run('_resultadoAcessoSemEmail.senhaProvisoria'), 'Senha123');
   assert.equal(
@@ -430,4 +430,143 @@ test('o módulo é carregado pelo app e os textos não falam a língua do sistem
   assert.ok(ler('app.html').includes('<script src="js/60-somente-ponto.js'));
   const src = ler('js/60-somente-ponto.js');
   assert.ok(!/\(s\)|PRD|Etapa \d/.test(src));
+});
+
+// ---------------- v0.142.2: a pessoa ficava "Sem acesso" ----------------
+test('BUG: se a lista é recarregada enquanto a conta é criada, o vínculo vai para a pessoa da lista nova', async () => {
+  let m;
+  const sbFalso = {
+    functions: {
+      invoke: async () => {
+        // enquanto a conta é criada, a lista é trocada por cópias (recarga / combinação com o servidor)
+        m.run('state.colaboradores = JSON.parse(JSON.stringify(state.colaboradores))');
+        return { data: { perfilId: 'perfil-novo', login: 'x', senhaProvisoria: 'S' } };
+      },
+    },
+  };
+  m = montar({ sbFalso, campos: CAMPOS({ pp_perfil: '' }) });
+  m.ctx.salvarEstado = async () => {};
+  await m.run('addColaboradorPonto()');
+  assert.equal(m.run('state.colaboradores[0].perfilId'), 'perfil-novo');
+  assert.doesNotMatch(m.run('pageColaboradoresPonto()'), /Sem acesso/);
+});
+
+test('login repetido (resposta 409 da função): lê o motivo no corpo e tenta outro login', async () => {
+  const logins = [];
+  const sbFalso = {
+    functions: {
+      invoke: async (_n, { body }) => {
+        logins.push(body.login);
+        if (logins.length === 1)
+          return {
+            data: null,
+            error: { context: { json: async () => ({ error: 'Esse login já está em uso. Escolha outro.' }) } },
+          };
+        return { data: { perfilId: 'perfil-2', login: 'y', senhaProvisoria: 'S2' } };
+      },
+    },
+  };
+  const m = montar({ sbFalso, campos: CAMPOS({ pp_perfil: '' }) });
+  m.ctx.salvarEstado = async () => {};
+  await m.run('addColaboradorPonto()');
+  assert.equal(logins.length, 2);
+  assert.equal(m.run('state.colaboradores[0].perfilId'), 'perfil-2');
+});
+
+test('outro erro da função: o motivo verdadeiro aparece (não "non-2xx")', async () => {
+  const sbFalso = {
+    functions: {
+      invoke: async () => ({
+        data: null,
+        error: {
+          message: 'Edge Function returned a non-2xx status code',
+          context: { json: async () => ({ error: 'Apenas Administrador ou RH podem criar acesso sem e-mail.' }) },
+        },
+      }),
+    },
+  };
+  const m = montar({ sbFalso, campos: CAMPOS({ pp_perfil: '' }) });
+  m.ctx.salvarEstado = async () => {};
+  await m.run('addColaboradorPonto()');
+  assert.match(m.reg.toasts.at(-1), /Apenas Administrador ou RH/);
+  assert.match(m.reg.toasts.at(-1), /Criar acesso/);
+});
+
+test('quem está "Sem acesso" ganha o botão Criar acesso; um clique cria e mostra login e senha', async () => {
+  const sbFalso = {
+    functions: {
+      invoke: async () => ({
+        data: { perfilId: 'perfil-z', login: 'zeca1234.x@acesso.norte.interno', senhaProvisoria: 'Zz123' },
+      }),
+    },
+  };
+  const m = montar({ sbFalso });
+  m.ctx.salvarEstado = async () => {};
+  m.run("state.colaboradores.push({ id: 'c1', nome: 'Zeca Lima', jornada: {} })");
+  const antes = m.run('pageColaboradoresPonto()');
+  assert.match(antes, /criarAcessoAutomaticoDaPessoa\('c1'\)/);
+  assert.match(antes, /1 pessoa está sem acesso/);
+  await m.run("criarAcessoAutomaticoDaPessoa('c1')");
+  assert.equal(m.run('state.colaboradores[0].perfilId'), 'perfil-z');
+  const depois = m.run('pageColaboradoresPonto()');
+  assert.match(depois, /Zz123/);
+  assert.doesNotMatch(depois, /está sem acesso/);
+});
+
+test('"Criar o acesso de todas": cria para cada ativo sem acesso, pula desligados e lista login e senha (e os erros)', async () => {
+  let n = 0;
+  const sbFalso = {
+    functions: {
+      invoke: async (_f, { body }) =>
+        body.nome === 'Caio Erro'
+          ? { data: { error: 'Seu plano não permite mais usuários.' } }
+          : {
+              data: {
+                perfilId: `perfil-${++n}`,
+                login: `${body.login}.x@acesso.norte.interno`,
+                senhaProvisoria: `Senha${n}`,
+              },
+            },
+    },
+  };
+  const m = montar({ sbFalso });
+  m.ctx.salvarEstado = async () => {};
+  m.run(`state.colaboradores.push(
+    { id: 'a', nome: 'Ana Souza', jornada: {} },
+    { id: 'b', nome: 'Bia Reis', jornada: {}, perfilId: 'ja-tem' },
+    { id: 'c', nome: 'Caio Erro', jornada: {} },
+    { id: 'd', nome: 'Davi Fora', jornada: {}, inativo: true },
+    { id: 'e', nome: 'Edu Melo', jornada: {} })`);
+  await m.run('criarAcessoDeTodosSemAcesso()');
+  const p = JSON.parse(m.run('JSON.stringify(state.colaboradores.map((c) => [c.id, c.perfilId || null]))'));
+  assert.deepEqual(p, [
+    ['a', 'perfil-1'],
+    ['b', 'ja-tem'],
+    ['c', null],
+    ['d', null],
+    ['e', 'perfil-2'],
+  ]);
+  const html = m.run('pageColaboradoresPonto()');
+  assert.match(html, /Acessos criados/);
+  assert.match(html, /Senha1/);
+  assert.match(html, /Senha2/);
+  assert.match(html, /Não criado: Seu plano/);
+  m.reg.confirmar = false;
+  m.run("state.colaboradores.find((c) => c.id === 'c').perfilId = null");
+  await m.run('criarAcessoDeTodosSemAcesso()');
+  assert.equal(n, 2, 'sem confirmar, não cria nada');
+});
+
+test('v0.142.3: Filiais, Espelho, Justificativas e Motoristas em rota saem do menu e ficam só no tablet', () => {
+  const m = montar({ papel: 'owner' });
+  const doMenu = JSON.parse(m.run('JSON.stringify(stepsVisiveis().filter((s) => !s.oculto).map((s) => s.id))'));
+  for (const id of ['filiais', 'espelho_ponto', 'justificativas_ponto', 'em_rota']) assert.ok(!doMenu.includes(id), id);
+  for (const id of ['colaboradores', 'ponto', 'tablet_ponto', 'conferencia_ponto', 'folgas_ponto'])
+    assert.ok(doMenu.includes(id), id);
+  const menu = m.run(
+    "var STEPS = stepsVisiveis(); var LOGO_INETRIS_B64 = ''; var renderSinoNotificacoes = () => ''; _gruposExpandidos.add('Pessoas'); _gruposExpandidos.add('Fundação'); renderSidebar()"
+  );
+  for (const r of ['Filiais', 'Espelho de ponto', 'Motoristas em rota', '>Justificativas<'])
+    assert.ok(!menu.includes(r), r);
+  assert.match(menu, /Tablet de ponto/);
 });

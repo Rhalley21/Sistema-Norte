@@ -42,6 +42,7 @@ const STEPS_BASE = [
     group: 'Pessoas',
     papeis: ['owner', 'rh'],
     apenasSePontoHabilitado: true,
+    oculto: true, // v0.142.3: fica só no "Mais opções" do tablet de ponto, para o menu não ficar poluído
   }, // filiais com responsável e PIN do tablet (js/67)
   {
     id: 'espelho_ponto',
@@ -50,6 +51,7 @@ const STEPS_BASE = [
     papeis: ['owner', 'rh'],
     apenasSePontoHabilitado: true,
     tambemResponsavelFilial: true,
+    oculto: true, // v0.142.3: fica só no "Mais opções" do tablet de ponto, para o menu não ficar poluído
   }, // espelho do mês para imprimir (js/64); o responsável vê só a filial
   {
     id: 'justificativas_ponto',
@@ -58,6 +60,7 @@ const STEPS_BASE = [
     papeis: ['owner', 'rh'],
     apenasSePontoHabilitado: true,
     tambemResponsavelFilial: true,
+    oculto: true, // v0.142.3: fica só no "Mais opções" do tablet de ponto, para o menu não ficar poluído
   }, // o RH lança a justificativa de quem avisou e decide se aceita (js/66)
   {
     id: 'em_rota',
@@ -66,6 +69,7 @@ const STEPS_BASE = [
     papeis: ['owner', 'rh'],
     apenasSePontoHabilitado: true,
     tambemResponsavelFilial: true,
+    oculto: true, // v0.142.3: fica só no "Mais opções" do tablet de ponto, para o menu não ficar poluído
   }, // o RH marca o motorista em rota: sem falta, vale a jornada do dia (js/65)
   {
     id: 'tablet_ponto',

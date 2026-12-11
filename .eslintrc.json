@@ -1261,7 +1261,13 @@
     "botaoSomentePonto": "writable",
     "alternarSomentePonto": "writable",
     "_superAdminSomentePonto": "writable",
-    "_superAdminSomentePontoPronto": "writable"
+    "_superAdminSomentePontoPronto": "writable",
+    "criarAcessoAutomaticoDaPessoa": "writable",
+    "criarAcessoDeTodosSemAcesso": "writable",
+    "_acessosCriadosEmLote": "writable",
+    "_criandoAcessoIds": "writable",
+    "pessoasSemAcesso": "writable",
+    "renderAcessosCriadosEmLote": "writable"
   },
   "rules": {
     "no-unused-vars": "off",

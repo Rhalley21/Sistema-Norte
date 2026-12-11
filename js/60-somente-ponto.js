@@ -73,7 +73,7 @@ function pageColaboradoresPonto() {
             <td class="col-principal celula-pessoa"><b>${escaparHtml(p.nome)}</b></td>
             <td class="small-muted" data-rotulo="Função">${escaparHtml(p.funcao || '—')}</td>
             <td class="small-muted" data-rotulo="Jornada">${escaparHtml(jornadaResumo(p.jornada))}</td>
-            <td data-rotulo="Acesso">${p.perfilId ? `<span class="small-muted">${escaparHtml(nomePorPerfilId(p.perfilId))}</span>` : '<span class="pill pill-desenvolver">Sem acesso</span>'}</td>
+            <td data-rotulo="Acesso">${p.perfilId ? `<span class="small-muted">${escaparHtml(nomePorPerfilId(p.perfilId))}</span>` : p.inativo || p.anonimizado ? '<span class="pill pill-desenvolver">Sem acesso</span>' : _criandoAcessoIds.has(p.id) ? '<span class="small-muted">Criando o acesso…</span>' : `<span class="pill pill-desenvolver">Sem acesso</span> <button class="btn btn-sm btn-primary" onclick="criarAcessoAutomaticoDaPessoa('${p.id}')">Criar acesso</button>`}</td>
             <td data-rotulo="Situação">${p.anonimizado ? '<span class="pill pill-neutral">Anonimizado</span>' : p.inativo ? '<span class="pill pill-iniciar">Desligado</span>' : '<span class="pill pill-alavancar">Ativo</span>'}</td>
             <td class="col-acoes">${
               p.anonimizado
@@ -115,6 +115,7 @@ function pageColaboradoresPonto() {
     })
     .join('');
   const perfisLivres = (_perfisEmpresa || []).filter((pf) => !state.colaboradores.some((c) => c.perfilId === pf.id));
+  const semAcesso = pessoasSemAcesso();
   return `
     ${cabecalhoTela({ grupo: 'Ponto', titulo: 'Colaboradores', frase: 'Quem bate ponto na empresa, com a função e a jornada de cada pessoa.' })}
     <p class="small-muted" style="margin:-6px 0 18px;">${ativos} de ${limite} colaboradores ativos no plano ${escaparHtml(plano)}.</p>
@@ -149,6 +150,15 @@ function pageColaboradoresPonto() {
       <p class="small-muted" style="margin:0 0 10px;">Ao cadastrar, o sistema já cria o acesso da pessoa ao ponto. Folgas avulsas (um dia específico) ficam na jornada dela, em Colaboradores.</p>
       <button class="btn btn-primary" onclick="addColaboradorPonto()">Cadastrar</button>
     </div>
+    ${renderAcessosCriadosEmLote()}
+    ${
+      semAcesso.length
+        ? `<div class="notice" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
+            <span><b>${semAcesso.length === 1 ? '1 pessoa está sem acesso.' : `${semAcesso.length} pessoas estão sem acesso.`}</b> Elas não aparecem no tablet de ponto até ter o acesso criado.</span>
+            <button class="btn btn-primary btn-sm" onclick="criarAcessoDeTodosSemAcesso()">Criar o acesso de todas</button>
+          </div>`
+        : ''
+    }
     <div class="card">
       ${
         lista.length
@@ -275,10 +285,15 @@ async function addColaboradorPonto() {
     return render();
   }
   // Somente ponto: cadastrar a pessoa JÁ cria o acesso dela (login automático). Mostra login e senha uma vez.
+  _criandoAcessoIds.add(novo.id);
   render();
+  await salvarEstado(); // a pessoa fica gravada antes de criar a conta
   const r = await criarAcessoAutomatico(novo);
+  _criandoAcessoIds.delete(novo.id);
   if (r.erro) {
-    showToast(`Pessoa cadastrada, mas o acesso não foi criado: ${r.erro} Tente de novo pelo menu da pessoa.`);
+    showToast(
+      `Pessoa cadastrada, mas o acesso não foi criado: ${r.erro} Clique em "Criar acesso" na linha dela para tentar de novo.`
+    );
     return render();
   }
   _criarAcessoColabId = novo.id;
@@ -303,21 +318,101 @@ function loginAutomatico(nome) {
 async function criarAcessoAutomatico(colab) {
   if (!colab) return { erro: 'Pessoa não encontrada.' };
   if (colab.perfilId) return { perfilId: colab.perfilId };
+  const colabId = colab.id;
   let ultimoErro = 'Não foi possível criar o acesso.';
   for (let tentativa = 0; tentativa < 3; tentativa++) {
     const { data, error } = await sb.functions.invoke('acesso-sem-email', {
       body: { login: loginAutomatico(colab.nome), nome: colab.nome, papel: 'colaborador' },
     });
     if (!error && data && data.perfilId) {
-      colab.perfilId = data.perfilId;
-      registrarAuditoria('colaborador.acesso_automatico', { colaboradorId: colab.id, perfilId: data.perfilId });
+      // BUG CORRIGIDO (v0.142.2): a conta era criada, mas o vínculo ia para uma cópia antiga da pessoa quando a
+      // lista era recarregada ou combinada com o servidor durante a espera; a pessoa ficava "Sem acesso".
+      // Agora o vínculo vai sempre para a pessoa que está na lista AGORA.
+      const atual = (state.colaboradores || []).find((c) => c.id === colabId) || colab;
+      atual.perfilId = data.perfilId;
+      if (atual !== colab) colab.perfilId = data.perfilId;
+      Object.assign(atual, novoCarimbo());
+      registrarAuditoria('colaborador.acesso_automatico', { colaboradorId: colabId, perfilId: data.perfilId });
       await salvarEstado();
       return { perfilId: data.perfilId, login: data.login, senhaProvisoria: data.senhaProvisoria };
     }
-    ultimoErro = (data && data.error) || ultimoErro;
+    // quando a função responde com erro, o motivo vem no corpo da resposta (antes ele se perdia)
+    ultimoErro = await mensagemDeErroFuncao(error, data, ultimoErro);
     if (!/já está em uso/i.test(ultimoErro)) break; // só tenta outro login se o problema foi login repetido
   }
   return { erro: ultimoErro };
+}
+
+// Cria o acesso de UMA pessoa com um clique (sem digitar login) e mostra o login e a senha na linha dela.
+let _criandoAcessoIds = new Set();
+async function criarAcessoAutomaticoDaPessoa(colabId) {
+  const p = state.colaboradores.find((c) => c.id === colabId);
+  if (!p || p.perfilId || _criandoAcessoIds.has(colabId)) return;
+  _criandoAcessoIds.add(colabId);
+  render();
+  const r = await criarAcessoAutomatico(p);
+  _criandoAcessoIds.delete(colabId);
+  if (r.erro) {
+    showToast(`O acesso de ${p.nome} não foi criado: ${r.erro}`);
+    return render();
+  }
+  _criarAcessoColabId = colabId;
+  _resultadoAcessoSemEmail = { colabId, login: r.login, senhaProvisoria: r.senhaProvisoria };
+  showToast(`Acesso de ${p.nome} criado.`);
+  render();
+}
+
+// Cria o acesso de TODAS as pessoas ativas que estão sem acesso, uma de cada vez, e mostra a lista de logins e senhas.
+let _acessosCriadosEmLote = null; // [{ nome, login, senhaProvisoria }] ou [{ nome, erro }]
+function pessoasSemAcesso() {
+  return state.colaboradores.filter((c) => !c.perfilId && !c.inativo && !c.anonimizado);
+}
+async function criarAcessoDeTodosSemAcesso() {
+  const faltam = pessoasSemAcesso();
+  if (!faltam.length) return showToast('Todas as pessoas já têm acesso.');
+  if (
+    !confirm(
+      faltam.length === 1
+        ? `Criar o acesso de ${faltam[0].nome}?`
+        : `Criar o acesso das ${faltam.length} pessoas que estão sem acesso?`
+    )
+  )
+    return;
+  const resultado = [];
+  for (const p of faltam) {
+    _criandoAcessoIds.add(p.id);
+    render();
+    const r = await criarAcessoAutomatico(p);
+    _criandoAcessoIds.delete(p.id);
+    resultado.push(
+      r.erro ? { nome: p.nome, erro: r.erro } : { nome: p.nome, login: r.login, senhaProvisoria: r.senhaProvisoria }
+    );
+  }
+  _acessosCriadosEmLote = resultado;
+  const ok = resultado.filter((x) => !x.erro).length;
+  showToast(
+    ok === resultado.length
+      ? 'Acessos criados. Anote os logins e as senhas.'
+      : `Criados ${ok} de ${resultado.length}. Veja abaixo quem ficou sem.`
+  );
+  render();
+}
+function renderAcessosCriadosEmLote() {
+  if (!_acessosCriadosEmLote) return '';
+  const linhas = _acessosCriadosEmLote
+    .map((x) =>
+      x.erro
+        ? `<tr><td>${escaparHtml(x.nome)}</td><td colspan="2" class="small-muted">Não criado: ${escaparHtml(x.erro)}</td></tr>`
+        : `<tr><td>${escaparHtml(x.nome)}</td><td style="font-family:var(--mono);font-weight:600;">${escaparHtml(x.login)}</td><td style="font-family:var(--mono);font-weight:600;">${escaparHtml(x.senhaProvisoria)}</td></tr>`
+    )
+    .join('');
+  return `<div class="card" style="border:2px solid var(--gold);">
+      <h3>Acessos criados</h3>
+      <div class="notice info">Anote ou imprima agora: as senhas não serão mostradas de novo. No primeiro login, cada pessoa cria a própria senha.</div>
+      <table style="margin-top:10px;"><thead><tr><th>Nome</th><th>Login</th><th>Senha provisória</th></tr></thead><tbody>${linhas}</tbody></table>
+      <button class="btn btn-ghost" style="margin-top:8px;" onclick="window.print()">Imprimir</button>
+      <button class="btn btn-primary" style="margin-top:8px;" onclick="_acessosCriadosEmLote=null; render();">Concluído</button>
+    </div>`;
 }
 
 // ---------- Painel ----------
