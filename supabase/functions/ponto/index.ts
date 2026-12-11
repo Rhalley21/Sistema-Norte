@@ -264,6 +264,10 @@ function decidirRosto(temCadastro: boolean, distancia: number | null, confirmado
 }
 // As 4 opções do tablet. No banco continua "entrada"/"saida" (o resto do sistema conta assim): saída para o almoço
 // é uma saída e a volta do almoço é uma entrada.
+// O tablet (filial ou matriz = null) e a pessoa (filial ativa dela ou matriz = null) têm de ser o mesmo lugar.
+function mesmaFilialDoTablet(doTablet: string | null, daPessoa: string | null): boolean {
+  return (doTablet || null) === (daPessoa || null);
+}
 const MARCACOES_TABLET: Record<string, string> = { entrada: 'entrada', saida_almoco: 'saida', volta_almoco: 'entrada', saida: 'saida' };
 // Pelas batidas de HOJE: nenhuma ou um número par -> a próxima é uma entrada; ímpar -> uma saída.
 function tipoEsperadoHoje(qtdHoje: number): string {
@@ -521,6 +525,16 @@ serve(async (req: Request) => {
       if (error || !fil) return (_escopo = null);
       return (_escopo = { tudo: false, filialId: fil.id, membros: await membrosDaFilial(fil.id) });
     }
+    // De qual filial ATIVA a pessoa é (null = matriz). Sem a tabela de filiais (SQL 52), todo mundo é da matriz.
+    async function filialAtivaDaPessoa(perfilId: string): Promise<string | null> {
+      const { data: doc } = await principalAdmin.from('dados_sistema').select('payload').eq('empresa_id', perfil.empresa_id).maybeSingle();
+      // deno-lint-ignore no-explicit-any
+      const colab = ((doc?.payload?.colaboradores || []) as any[]).find((c) => c && String(c.perfilId) === perfilId && !c.inativo);
+      const id = colab && typeof colab.filialId === 'string' ? colab.filialId : null;
+      if (!id) return null;
+      const { data, error } = await principalAdmin.from('filiais').select('id').eq('id', id).eq('empresa_id', perfil.empresa_id).eq('ativa', true).maybeSingle();
+      return !error && data ? data.id : null;
+    }
     const podeCuidarDe = (esc: Escopo | null, perfilId: string) => !!esc && (esc.tudo || esc.membros.has(perfilId));
     // De qual filial é o tablet deste pedido: o responsável só usa a dele; Administrador/RH escolhem (ou a matriz).
     async function filialDoPedido(esc: Escopo): Promise<string | null | 'invalida'> {
@@ -751,6 +765,18 @@ serve(async (req: Request) => {
       const pessoa = await pessoaDaEmpresa(body.perfilId);
       if (!pessoa) return jsonResponse({ error: 'Pessoa não encontrada nesta empresa (ou desligada).' }, 404);
       if (!podeCuidarDe(esc, pessoa.id)) return jsonResponse({ error: 'Esta pessoa não é da sua filial.' }, 403);
+      // v0.142.4: cada tablet só bate o ponto das pessoas dele: a matriz, só quem não é de filial; a filial, só a filial.
+      // (Só confere quando o tablet diz de onde é: tablets com a versão antiga do site continuam funcionando.)
+      if ('filialId' in body) {
+        const doTablet = await filialDoPedido(esc);
+        if (doTablet === 'invalida') return jsonResponse({ error: 'Filial não encontrada.' }, 404);
+        const daPessoa = await filialAtivaDaPessoa(pessoa.id);
+        if (!mesmaFilialDoTablet(doTablet, daPessoa))
+          return jsonResponse(
+            { error: daPessoa ? 'Esta pessoa é de uma filial: ela bate o ponto no tablet da filial.' : 'Esta pessoa é da matriz: ela bate o ponto no tablet da matriz.', codigo: 'outro_tablet' },
+            403
+          );
+      }
       const confirmadoRh = body.confirmadoRh === true; // o tablet só abre com Administrador, RH ou responsável da filial (escopoPonto)
       if (confirmadoRh) {
         const filialPin = await filialDoPedido(esc);

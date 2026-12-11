@@ -37,6 +37,11 @@ function souResponsavelFilial() {
   return !ehGestorDoPonto() && !!minhaFilial();
 }
 const nomeFilial = (id) => (_filiais.find((f) => f.id === id) || {}).nome || '';
+// De qual filial (ativa) a pessoa é. null = matriz (sem filial, ou a filial dela foi desativada).
+function filialAtivaDaPessoa(colab) {
+  const id = colab && colab.filialId;
+  return id && _filiais.some((f) => f.id === id && f.ativa) ? id : null;
+}
 // A pessoa entra nas telas do ponto de quem está usando? Administrador/RH: todos; responsável: só a filial dele.
 function noMeuEscopoDoPonto(colab) {
   if (ehGestorDoPonto()) return true;

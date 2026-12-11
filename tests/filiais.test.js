@@ -223,12 +223,20 @@ test('Administrador/RH: veem todos; escolhem a filial do tablet; tela Filiais', 
   assert.equal(m.run('souResponsavelFilial()'), false);
   const rhResp = montar({ papel: 'rh', perfil: 'resp' }); // RH que também é responsável de filial: continua vendo todos
   assert.equal(rhResp.run('souResponsavelFilial()'), false);
-  assert.equal(rhResp.run('pessoasDoTablet().length'), 3);
-  assert.equal(m.run('pessoasDoTablet().length'), 3);
+  // v0.142.4: o tablet da matriz mostra só quem é da matriz, como o de cada filial
+  assert.deepEqual(plano(rhResp.run('pessoasDoTablet().map((p) => p.nome)')), ['Ana da matriz']);
+  assert.deepEqual(plano(m.run('pessoasDoTablet().map((p) => p.nome)')), ['Ana da matriz']);
+  assert.deepEqual(plano(m.run('pessoasParaCadastro().map((p) => p.nome)')), ['Ana da matriz']);
   m.run("escolherFilialTablet('F2')");
   assert.deepEqual(plano(m.run('pessoasDoTablet().map((p) => p.nome)')), ['Bia de Sorocaba']);
   m.run("escolherFilialTablet('')");
-  assert.equal(m.run('pessoasDoTablet().length'), 3);
+  assert.deepEqual(plano(m.run('pessoasDoTablet().map((p) => p.nome)')), ['Ana da matriz']);
+  // filial desativada: quem era dela volta para o tablet da matriz
+  m.run("_filiais.find((f) => f.id === 'F2').ativa = false");
+  assert.deepEqual(plano(m.run('pessoasDoTablet().map((p) => p.nome)')), ['Ana da matriz', 'Bia de Sorocaba']);
+  m.run("_filiais.find((f) => f.id === 'F2').ativa = true");
+  // as telas de gestão do RH (espelho, justificativas) continuam com a empresa toda
+  assert.equal(m.run('pessoasDoEspelho().length'), 3);
   const html = m.run('pageFiliais()');
   assert.match(html, /Filial Campinas[\s\S]*Filial Sorocaba/);
   assert.match(html, /Quem trabalha em cada filial/);
@@ -251,4 +259,30 @@ test('ligações: menu, rotas, login e página', () => {
   assert.match(ler('js/07-router-dashboard.js'), /case 'filiais':\s*return pontoHabilitado\s*\? pageFiliais\(\)/);
   assert.match(ler('js/19-auth.js'), /await carregarFiliais\(\)/);
   assert.match(ler('app.html'), /js\/67-filiais\.js/);
+});
+
+test('v0.142.4 servidor: cada tablet só bate o ponto das pessoas dele (matriz ou filial)', () => {
+  const ts = require('node:module').stripTypeScriptTypes;
+  const i = SERVIDOR.indexOf('function mesmaFilialDoTablet');
+  const fn = vm.runInNewContext(
+    `(${ts(SERVIDOR.slice(i, SERVIDOR.indexOf('\n}\n', i) + 2)).replace('function mesmaFilialDoTablet', 'function')})`
+  );
+  assert.equal(fn(null, null), true, 'matriz com pessoa da matriz');
+  assert.equal(fn(null, 'F1'), false, 'matriz com pessoa de filial: recusa');
+  assert.equal(fn('F1', null), false, 'filial com pessoa da matriz: recusa');
+  assert.equal(fn('F1', 'F1'), true);
+  assert.equal(fn('F1', 'F2'), false);
+  const bater = acao('tablet_bater');
+  assert.match(bater, /if \('filialId' in body\)/, 'só confere quando o tablet diz de onde é (site antigo continua)');
+  assert.match(bater, /filialAtivaDaPessoa\(pessoa\.id\)/);
+  assert.match(bater, /mesmaFilialDoTablet\(doTablet, daPessoa\)/);
+  assert.match(bater, /codigo: 'outro_tablet'/);
+  assert.ok(bater.indexOf("'filialId' in body") < bater.indexOf('const confirmadoRh'), 'confere antes de registrar');
+  assert.match(
+    SERVIDOR,
+    /from\('filiais'\)\.select\('id'\)\.eq\('id', id\)\.eq\('empresa_id', perfil\.empresa_id\)\.eq\('ativa', true\)/
+  );
+  // o tablet manda de onde é nas duas batidas (rosto e confirmação do RH)
+  const cli = ler('js/63-tablet-ponto.js');
+  assert.equal((cli.match(/action: 'tablet_bater',[\s\S]{0,200}?filialId: filialDoTabletAtual\(\)/g) || []).length, 2);
 });

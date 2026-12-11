@@ -5,6 +5,14 @@ de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
 
+## v0.142.4 — Tablet da matriz só com a matriz
+
+- O tablet da **matriz** mostra só as pessoas que não são de nenhuma filial, como o tablet de cada filial mostra só a filial dele (na lista para bater o ponto e no cadastro de rostos). Quem é de uma filial desativada volta para a matriz.
+- O servidor confere também: uma pessoa de filial não bate o ponto no tablet da matriz, e uma da matriz não bate no de uma filial. Tablets com o site antigo continuam funcionando até atualizar.
+- As telas de gestão do Administrador/RH (Espelho, Justificativas, Motoristas em rota) continuam com a empresa toda.
+- **Mais opções** tem agora os dois botões, grandes, lado a lado: **Voltar ao início** (volta para a lista de nomes, sem sair do tablet) e **Sair do modo tablet**. "Voltar ao ponto" passou a se chamar "Voltar ao início".
+- Letras maiores na tela inicial do tablet: nome da empresa, relógio, busca e os nomes das pessoas.
+
 ## v0.142.3 — Menu mais limpo
 
 - **Filiais**, **Espelho de ponto**, **Justificativas** e **Motoristas em rota** saíram do menu da esquerda e ficam só no **Mais opções** do tablet de ponto (com o PIN). O menu continua com Colaboradores, Ponto, Tablet de ponto, Conferência de ponto e Folgas e feriados.

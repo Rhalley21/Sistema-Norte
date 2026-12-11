@@ -69,7 +69,7 @@ function modoTabletAtivo() {
   return !!tabletConfig() && pontoHabilitado && podeTablet;
 }
 // Filiais (js/67): de qual filial é este tablet. Responsável: sempre a filial dele. Administrador/RH: a escolhida na
-// ativação (ou a matriz, null = todas as pessoas).
+// ativação (ou a matriz, null = só quem não é de filial).
 let _tabFilialEscolhida = null;
 function filialDoTabletAtual() {
   if (typeof souResponsavelFilial === 'function' && souResponsavelFilial()) return minhaFilial().id;
@@ -254,12 +254,16 @@ function voltarListaTablet() {
 }
 
 // ---------- pessoas ----------
+// v0.142.4: o tablet da matriz mostra só quem é da matriz (sem filial ativa), como o tablet de cada filial.
+function filialDaPessoaNoTablet(c) {
+  return typeof filialAtivaDaPessoa === 'function' ? filialAtivaDaPessoa(c) : null;
+}
 // Para o cadastro de rostos: TODAS as pessoas ativas, mesmo sem acesso ao sistema (o acesso é criado na hora,
 // automaticamente, só para o ponto: ver garantirAcessoParaTablet).
 function pessoasParaCadastro() {
   return (state.colaboradores || [])
     .filter((c) => !c.inativo && !c.anonimizado)
-    .filter((c) => !filialDoTabletAtual() || c.filialId === filialDoTabletAtual()) // tablet de filial: só a filial
+    .filter((c) => filialDaPessoaNoTablet(c) === filialDoTabletAtual()) // filial: só a filial; matriz: só a matriz
     .map((c) => ({ colabId: c.id, perfilId: c.perfilId || null, nome: c.nome || 'Sem nome' }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
@@ -272,7 +276,7 @@ async function garantirAcessoParaTablet(pessoa) {
 function pessoasDoTablet() {
   return (state.colaboradores || [])
     .filter((c) => !c.inativo && !c.anonimizado && c.perfilId)
-    .filter((c) => !filialDoTabletAtual() || c.filialId === filialDoTabletAtual())
+    .filter((c) => filialDaPessoaNoTablet(c) === filialDoTabletAtual())
     .map((c) => ({ perfilId: c.perfilId, nome: c.nome || 'Sem nome' }))
     .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
 }
@@ -445,6 +449,7 @@ async function enviarBatidaTablet({ descritor, foto }) {
     body: {
       action: 'tablet_bater',
       perfilId: _tab.pessoa.perfilId,
+      filialId: filialDoTabletAtual(), // o servidor confere se a pessoa é deste tablet (matriz ou filial)
       marcacao: _tab.marcacao,
       descritor,
       fotoBase64: foto,
@@ -723,7 +728,7 @@ function renderTelaTablet() {
   if (t.tela === 'gestao') {
     return `
       <div class="tab-gestao">
-        <div class="tab-gestao-barra"><h2 style="margin:0;">Mais opções</h2><button class="btn btn-primary" onclick="_gestaoAte=0;voltarListaTablet()">Voltar ao ponto</button></div>
+        <div class="tab-gestao-barra"><h2 style="margin:0;">Mais opções</h2><button class="btn btn-primary" onclick="_gestaoAte=0;voltarListaTablet()">Voltar ao início</button></div>
         <div class="tab-gestao-opcoes">${opcoesGestaoTablet()
           .map(
             (o) =>
@@ -731,7 +736,10 @@ function renderTelaTablet() {
           )
           .join('')}</div>
         <p class="small-muted">Fica liberado enquanto você mexe. Depois de ${GESTAO_TABLET_MIN} minutos parado, o tablet volta para a lista de nomes.</p>
-        <button class="btn btn-ghost btn-sm" onclick="sairDoModoTablet()">Sair do modo tablet</button>
+        <div class="tab-gestao-saidas">
+          <button class="btn btn-primary" onclick="_gestaoAte=0;voltarListaTablet()">Voltar ao início</button>
+          <button class="btn btn-ghost" onclick="sairDoModoTablet()">Sair do modo tablet</button>
+        </div>
       </div>`;
   }
   if (t.tela === 'gestao_pagina') {
@@ -742,7 +750,7 @@ function renderTelaTablet() {
     renovarGestaoTablet();
     return `
       <div class="tab-gestao-pagina">
-        <div class="tab-gestao-barra"><button class="btn btn-ghost btn-sm" onclick="abrirGestaoTablet()">← Mais opções</button><button class="btn btn-primary btn-sm" onclick="_gestaoAte=0;voltarListaTablet()">Voltar ao ponto</button></div>
+        <div class="tab-gestao-barra"><button class="btn btn-ghost btn-sm" onclick="abrirGestaoTablet()">← Mais opções</button><button class="btn btn-primary btn-sm" onclick="_gestaoAte=0;voltarListaTablet()">Voltar ao início</button></div>
         ${paginaGestaoTablet(t.pagina)}
       </div>`;
   }
@@ -819,7 +827,7 @@ function renderTelaTablet() {
       <div class="tab-cadastro">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
           <h2 style="margin:0;">Cadastrar rostos</h2>
-          <span style="display:flex;gap:8px;">${gestaoTabletLiberada() ? '<button class="btn btn-ghost btn-sm" onclick="abrirGestaoTablet()">← Mais opções</button>' : ''}<button class="btn btn-primary btn-sm" onclick="_gestaoAte=0;voltarListaTablet()">Voltar ao ponto</button></span>
+          <span style="display:flex;gap:8px;">${gestaoTabletLiberada() ? '<button class="btn btn-ghost btn-sm" onclick="abrirGestaoTablet()">← Mais opções</button>' : ''}<button class="btn btn-primary btn-sm" onclick="_gestaoAte=0;voltarListaTablet()">Voltar ao início</button></span>
         </div>
         <p class="small-muted">Com a pessoa presente. Ela lê e aceita o termo no tablet antes da foto. ${t.rostos ? `${com} de ${pessoas.length} com rosto cadastrado.` : 'Carregando…'}</p>
         ${t.msg ? `<div class="notice info">${escaparHtml(t.msg)}</div>` : ''}
@@ -895,7 +903,7 @@ function renderAtivarTablet() {
   const filiaisAtivas = typeof _filiais !== 'undefined' ? _filiais.filter((f) => f.ativa) : [];
   const escolhaFilial =
     ['owner', 'rh'].includes(meuPapelReal) && filiaisAtivas.length
-      ? `<div class="field" style="max-width:320px;"><label for="tab_filial">Tablet de</label><select id="tab_filial" onchange="escolherFilialTablet(this.value)"><option value="">Matriz (todas as pessoas)</option>${filiaisAtivas
+      ? `<div class="field" style="max-width:320px;"><label for="tab_filial">Tablet de</label><select id="tab_filial" onchange="escolherFilialTablet(this.value)"><option value="">Matriz (só quem não é de filial)</option>${filiaisAtivas
           .map(
             (f) =>
               `<option value="${f.id}" ${_tabFilialEscolhida === f.id ? 'selected' : ''}>${escaparHtml(f.nome)}</option>`

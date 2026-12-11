@@ -1267,7 +1267,9 @@
     "_acessosCriadosEmLote": "writable",
     "_criandoAcessoIds": "writable",
     "pessoasSemAcesso": "writable",
-    "renderAcessosCriadosEmLote": "writable"
+    "renderAcessosCriadosEmLote": "writable",
+    "filialAtivaDaPessoa": "writable",
+    "filialDaPessoaNoTablet": "writable"
   },
   "rules": {
     "no-unused-vars": "off",

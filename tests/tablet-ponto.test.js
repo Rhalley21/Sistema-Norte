@@ -936,7 +936,7 @@ test('Mais opções: só com o PIN; abre justificativas, motoristas, espelho e (
     m.run(`abrirOpcaoGestaoTablet('${id}')`);
     const html = m.run('renderTelaTablet()');
     assert.match(html, new RegExp(`<h1>${titulo}</h1>`), id);
-    assert.match(html, /Voltar ao ponto/);
+    assert.match(html, /Voltar ao início/);
   }
   // 5 minutos parado: volta para a lista e pede o PIN de novo
   m.run('_gestaoAte = Date.now() - 1');
@@ -953,4 +953,18 @@ test('Mais opções: o responsável de filial não vê "Filiais"', () => {
   assert.deepEqual(ids, ['rostos', 'justificativas', 'em_rota', 'espelho']);
   m.run("_gestaoAte = Date.now() + 60000; abrirOpcaoGestaoTablet('filiais')");
   assert.notEqual(m.run('_tab.pagina'), 'filiais');
+});
+
+test('v0.142.4: "Mais opções" tem os dois botões: Voltar ao início (volta para os nomes) e Sair do modo tablet', async () => {
+  const m = montar({ guardado: JSON.stringify({ empresaId: 'emp-1', ativo: true }) });
+  m.run("_gestaoAte = Date.now() + 60000; _tab.tela = 'gestao';");
+  const html = m.run('renderTelaTablet()');
+  assert.match(
+    html,
+    /class="tab-gestao-saidas"[\s\S]*voltarListaTablet\(\)">Voltar ao início[\s\S]*sairDoModoTablet\(\)">Sair do modo tablet/
+  );
+  assert.doesNotMatch(html, /Voltar ao ponto/);
+  m.run("_tab.tela = 'gestao'; _gestaoAte = 0; voltarListaTablet();");
+  assert.equal(m.run('_tab.tela'), 'lista');
+  assert.ok(m.run('modoTabletAtivo()'), 'Voltar ao início não sai do modo tablet');
 });
