@@ -163,6 +163,7 @@ function renderLogin() {
             ${carregandoLogin ? 'Aguarde…' : statusAtual.bloqueado ? `Bloqueado (${statusAtual.minutosRestantes} min)` : modoLogin === 'entrar' ? 'Entrar' : 'Criar conta'}
           </button>
         </form>
+        ${typeof renderInstalarNoLogin === 'function' ? renderInstalarNoLogin() : ''}
       </div>
     </div>
   `;
@@ -368,6 +369,19 @@ function sair() {
 /* =========================================================
    INICIALIZAÇÃO
    ========================================================= */
+// v0.143.0: tablet de ponto sem internet (js/68). Se o aparelho é um tablet de ponto e a internet não está
+// disponível, abre a lista de nomes guardada em vez da tela de erro/login; quando a internet volta, recarrega sozinho.
+function pareceSemInternet(erro) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  const msg = String((erro && (erro.message || erro)) || '');
+  return /Failed to fetch|NetworkError|Load failed|network|fetch failed/i.test(msg);
+}
+async function abrirTabletSemInternetSePuder() {
+  if (typeof document !== 'undefined' && document.readyState === 'loading')
+    await new Promise((ok) => document.addEventListener('DOMContentLoaded', ok, { once: true }));
+  return typeof abrirTabletSemInternet === 'function' && abrirTabletSemInternet();
+}
+
 async function iniciarComSessao(sessao) {
   sessaoAtual = sessao;
   const { data: perfil, error } = await sb
@@ -376,6 +390,7 @@ async function iniciarComSessao(sessao) {
     .eq('id', sessao.user.id)
     .single();
   if (error || !perfil) {
+    if (pareceSemInternet(error) && (await abrirTabletSemInternetSePuder())) return;
     console.error('Perfil não encontrado', error);
     return;
   }
@@ -432,6 +447,7 @@ async function iniciarComSessao(sessao) {
     // exatamente o que causava perda de dados antes (ver 18-persistence.js).
     console.error('Falha ao carregar dados no login', erroCarga);
     empresaIdAtual = null; // desarma qualquer salvamento acidental
+    if (pareceSemInternet(erroCarga) && (await abrirTabletSemInternetSePuder())) return;
     erroLogin =
       'Não foi possível carregar os dados da sua empresa. Tente entrar novamente em alguns instantes — por segurança, nada foi alterado.';
     renderLogin();
@@ -483,6 +499,12 @@ async function iniciarComSessao(sessao) {
   render(); // já mostra a tela; notificações entram logo em seguida
   assinarNotificacoesAoVivo();
   carregarNotificacoes().then(render); // não bloqueia a abertura
+  // tablet de ponto: manda as batidas que ficaram guardadas sem internet (js/68)
+  if (typeof enviarFilaTablet === 'function' && modoTabletAtivo())
+    atualizarContagemFilaTablet().then(() => {
+      render();
+      enviarFilaTablet();
+    });
 }
 
 // BUG CORRIGIDO (de vez, sem disputa de tempo): antes, duas rotinas
@@ -535,12 +557,20 @@ function _chamarRenderTelaAuthQuandoPronto() {
     setTimeout(_chamarRenderTelaAuthQuandoPronto, 50);
     return;
   }
+  if (tabletAbertoSemInternet()) return; // tablet de ponto sem internet: fica na lista de nomes, não vai para o login
   if (typeof aplicarPrefillCadastro === 'function') aplicarPrefillCadastro(); // vem do teste grátis: cadastro já preenchido
   renderTelaAuth();
 }
 
+// Tablet de ponto aberto sem internet (js/68): os avisos de sessão do Supabase (sessão vencida que não renovou por falta
+// de rede) não podem trocar a lista de nomes pela tela de login. Quando a internet volta, a página recarrega sozinha.
+function tabletAbertoSemInternet() {
+  return typeof _tabletSemInternet !== 'undefined' && _tabletSemInternet === true;
+}
+
 sb.auth.onAuthStateChange((evento, sessao) => {
   if (_tratandoLinkDeRecuperacao) return; // já está na tela de nova senha — não deixa nenhum outro evento atropelar
+  if (tabletAbertoSemInternet()) return;
   if (sessao) {
     sessaoAtual = sessao;
     // Só reinicia o app (recarrega dados e volta pro Dashboard) no primeiro login
@@ -598,10 +628,15 @@ sb.auth.onAuthStateChange((evento, sessao) => {
     return;
   }
 
+  // Tablet de ponto aberto sem internet: nem tenta o servidor, abre a lista guardada (js/68).
+  if (typeof navigator !== 'undefined' && navigator.onLine === false && (await abrirTabletSemInternetSePuder())) return;
+
   // Sem nenhum token na URL — fluxo normal de quem já tinha sessão salva.
   const { data } = await sb.auth.getSession();
   if (data.session) {
     iniciarComSessao(data.session);
+  } else if (pareceSemInternet(null) && (await abrirTabletSemInternetSePuder())) {
+    // sem internet e a sessão não renovou: segue no tablet com a lista guardada
   } else {
     _chamarRenderTelaAuthQuandoPronto();
   }

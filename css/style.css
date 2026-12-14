@@ -3501,3 +3501,88 @@ td.col-acoes {
 .tab-gestao-opcao:focus-visible {
   outline: 3px solid var(--primaria);
 }
+
+/* Tablet sem internet e como aplicativo (v0.143.0) */
+.tab-aviso-rede {
+  margin: -8px 0 16px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--paper-2, #eef2f7);
+  border: 1px solid var(--line);
+  font-size: 17px;
+  color: var(--ink);
+}
+.tab-aviso-sem {
+  background: #fff7e6;
+  border-color: #e7b75f;
+}
+.tab-instalar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+}
+
+/* "Instalar o app" no menu (v0.143.1) */
+.instalar-app-btn {
+  margin-top: 8px;
+}
+.instalar-app-dica {
+  margin: 6px 4px 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--paper-2, #eef2f7);
+  border: 1px solid var(--line);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink);
+}
+.instalar-app-mais {
+  margin-top: 6px;
+  color: var(--ink-dim);
+  font-size: 12px;
+}
+.instalar-app-acoes {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.instalar-app-login {
+  margin-top: 18px;
+  text-align: center;
+}
+.instalar-app-login .instalar-app-dica {
+  text-align: left;
+  margin: 10px 0 0;
+}
+.link-instalar {
+  background: none;
+  border: 0;
+  padding: 6px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--ink-dim);
+  text-decoration: underline;
+  cursor: pointer;
+}
+/* dentro do menu (fundo escuro) os botões do menu são claros; na dica (fundo claro) eles precisam de cor própria */
+.instalar-app-dica .btn.btn-primary,
+.sidebar .instalar-app-dica .btn.btn-primary {
+  background: var(--primaria, #0a2647);
+  color: #fff;
+  border: 1px solid var(--primaria, #0a2647);
+  text-decoration: none;
+}
+.instalar-app-dica .btn.btn-ghost,
+.sidebar .instalar-app-dica .btn.btn-ghost {
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--line);
+}

@@ -134,6 +134,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
 
 function agendarSalvamento() {
   if (!empresaIdAtual) return;
+  if (typeof _tabletSemInternet !== 'undefined' && _tabletSemInternet) return; // tablet sem internet: nada a salvar
   if (!_cargaInicialOk) {
     console.warn('Salvamento bloqueado: os dados desta empresa ainda não foram carregados com sucesso nesta sessão.');
     return;

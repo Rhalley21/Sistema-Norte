@@ -268,6 +268,42 @@ function decidirRosto(temCadastro: boolean, distancia: number | null, confirmado
 function mesmaFilialDoTablet(doTablet: string | null, daPessoa: string | null): boolean {
   return (doTablet || null) === (daPessoa || null);
 }
+// ---- Batida guardada no tablet sem internet (v0.143.0) ----
+// O tablet guarda a batida (rosto + foto + hora do aparelho) e envia quando a internet volta. A hora é corrigida pelo
+// relógio do servidor: no envio o tablet manda também a hora do aparelho NAQUELE momento; a diferença entre as duas é o
+// erro do relógio do tablet, descontado da hora da batida. Assim um tablet com o relógio errado não muda a hora.
+const OFFLINE_MAX_DIAS = 31; // batida guardada há mais tempo do que isso não entra sozinha
+const OFFLINE_CONFERIR_HORAS = 48; // guardada há mais de 48h, ou com o relógio muito errado: vai para a conferência do RH
+const OFFLINE_DESVIO_CONFERIR_SEG = 600;
+type BatidaSemInternet = { idLocal: string; horarioIso: string; desvioSeg: number; atrasoHoras: number };
+function conferirBatidaSemInternet(off: unknown, agoraMs: number): BatidaSemInternet | { erro: string; codigo: string } {
+  const o = (off || {}) as Record<string, unknown>;
+  const idLocal = typeof o.idLocal === 'string' ? o.idLocal : '';
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(idLocal)) return { erro: 'Batida guardada sem identificação.', codigo: 'offline_invalida' };
+  const horario = typeof o.horario === 'string' ? Date.parse(o.horario) : NaN;
+  const agoraDispositivo = typeof o.agoraDispositivo === 'string' ? Date.parse(o.agoraDispositivo) : NaN;
+  if (!Number.isFinite(horario) || !Number.isFinite(agoraDispositivo)) return { erro: 'Batida guardada com a hora inválida.', codigo: 'offline_invalida' };
+  if (horario > agoraDispositivo + 60000) return { erro: 'Batida guardada com a hora depois do envio.', codigo: 'offline_invalida' };
+  const desvioMs = agoraMs - agoraDispositivo;
+  const real = horario + desvioMs;
+  const atrasoHoras = (agoraMs - real) / 3600000;
+  if (atrasoHoras > OFFLINE_MAX_DIAS * 24)
+    return { erro: `Batida guardada há mais de ${OFFLINE_MAX_DIAS} dias: lance pelo RH como justificativa.`, codigo: 'offline_antiga' };
+  return { idLocal, horarioIso: new Date(real).toISOString(), desvioSeg: Math.round(desvioMs / 1000), atrasoHoras };
+}
+// O que fazer com a batida guardada. Diferente do tablet com internet, a pessoa já foi embora e não pode tentar de novo:
+// em vez de recusar, o que não conferiu (rosto, ordem, relógio, atraso) entra como "pendente" para o RH aprovar ou recusar.
+function decidirBatidaSemInternet(
+  temCadastro: boolean,
+  distancia: number | null,
+  foraDeOrdem: boolean,
+  b: { desvioSeg: number; atrasoHoras: number }
+): { status: string; pendente: boolean } {
+  const d = decidirRosto(temCadastro, distancia, false);
+  const pendente =
+    !d.registrar || foraDeOrdem || b.atrasoHoras > OFFLINE_CONFERIR_HORAS || Math.abs(b.desvioSeg) > OFFLINE_DESVIO_CONFERIR_SEG;
+  return { status: d.status, pendente };
+}
 const MARCACOES_TABLET: Record<string, string> = { entrada: 'entrada', saida_almoco: 'saida', volta_almoco: 'entrada', saida: 'saida' };
 // Pelas batidas de HOJE: nenhuma ou um número par -> a próxima é uma entrada; ímpar -> uma saída.
 function tipoEsperadoHoje(qtdHoje: number): string {
@@ -759,6 +795,84 @@ serve(async (req: Request) => {
       return data;
     }
 
+    // Batida que o tablet guardou sem internet e está enviando agora (ver conferirBatidaSemInternet).
+    // deno-lint-ignore no-explicit-any
+    async function baterSemInternet(pessoa: { id: string; nome: string }, body: any) {
+      const b = conferirBatidaSemInternet(body.offline, Date.now());
+      if ('erro' in b) return jsonResponse({ error: b.erro, codigo: b.codigo }, 400);
+      // já chegou antes (o tablet reenviou porque a resposta se perdeu)? Responde que está registrada e não duplica.
+      const { data: ja, error: erroJa } = await ponto
+        .from('registros_ponto')
+        .select('id, tipo, registrado_em')
+        .eq('empresa_id', perfil.empresa_id)
+        .eq('id_local', b.idLocal)
+        .maybeSingle();
+      if (erroJa)
+        return jsonResponse({ error: 'O banco de ponto ainda não aceita batidas sem internet: rode o 08-tablet-sem-internet.sql do banco de ponto.', codigo: 'falta_sql_ponto_08' }, 500);
+      if (ja) return jsonResponse({ registrado: true, repetida: true, registro: ja, nome: pessoa.nome });
+      const competencia = `${diaLocal(b.horarioIso).slice(0, 7)}-01`;
+      const { data: fechada } = await ponto
+        .from('competencias_fechadas')
+        .select('reaberto')
+        .eq('empresa_id', perfil.empresa_id)
+        .eq('competencia', competencia)
+        .maybeSingle();
+      if (fechada && !fechada.reaberto)
+        return jsonResponse({ error: 'O mês desta batida já foi fechado: reabra o mês ou lance pelo RH como justificativa.', codigo: 'mes_fechado' }, 409);
+      const vivo = body.descritor;
+      const foto = body.fotoBase64 ? lerImagemBase64(body.fotoBase64) : null;
+      if (!foto) return jsonResponse({ error: 'A foto da batida guardada não chegou.', codigo: 'foto_faltando' }, 400);
+      const { data: cadastro, error: erroCad } = await ponto
+        .from('rostos_ponto')
+        .select('descritores')
+        .eq('empresa_id', perfil.empresa_id)
+        .eq('perfil_id', pessoa.id)
+        .maybeSingle();
+      if (erroCad) return jsonResponse({ error: 'O banco de ponto ainda não tem a tabela de rostos: rode o 07-rosto-tablet.sql do banco de ponto.', codigo: 'falta_sql_ponto_07' }, 500);
+      const guardados = ((cadastro?.descritores as unknown[]) || []).filter(descritorValido) as number[][];
+      const distancia = guardados.length && descritorValido(vivo) ? menorDistancia(vivo, guardados) : null;
+      // a ordem é conferida com as batidas do MESMO dia, antes da hora desta
+      const marcacao = typeof body.marcacao === 'string' && body.marcacao in MARCACOES_TABLET ? body.marcacao : 'entrada';
+      const tipo = MARCACOES_TABLET[marcacao];
+      const dia = diaLocal(b.horarioIso);
+      const { data: antes } = await ponto
+        .from('registros_ponto')
+        .select('id')
+        .eq('perfil_id', pessoa.id)
+        .gte('registrado_em', localParaUtc(dia, 0, 0).toISOString())
+        .lt('registrado_em', b.horarioIso);
+      const foraDeOrdem = tipo !== tipoEsperadoHoje((antes || []).length);
+      const decisao = decidirBatidaSemInternet(guardados.length > 0, distancia, foraDeOrdem, b);
+      const nome = `${perfil.empresa_id}/${pessoa.id}/${Date.parse(b.horarioIso)}-tablet-offline.${foto.ext}`;
+      const up = await ponto.storage.from('selfies-ponto').upload(nome, foto.bytes, { contentType: foto.mediaType, upsert: true });
+      if (up.error) return jsonResponse({ error: 'Não foi possível guardar a foto. Tenta de novo sozinho.', codigo: 'foto_falhou' }, 500);
+      const { data, error } = await ponto
+        .from('registros_ponto')
+        .insert({
+          empresa_id: perfil.empresa_id,
+          perfil_id: pessoa.id,
+          tipo,
+          origem: 'tablet',
+          validado_qr: false,
+          selfie_path: nome,
+          registrado_em: b.horarioIso,
+          rosto_status: decisao.status,
+          rosto_distancia: distancia === null ? null : Math.round(distancia * 1000) / 1000,
+          conferencia_rosto: decisao.pendente ? 'pendente' : null,
+          registrado_por: perfil.id,
+          sem_internet: true,
+          id_local: b.idLocal,
+          offline_desvio_segundos: b.desvioSeg,
+        })
+        .select('id, tipo, registrado_em')
+        .single();
+      if (error) {
+        if (/duplicate|unique/i.test(error.message)) return jsonResponse({ registrado: true, repetida: true, nome: pessoa.nome });
+        return jsonResponse({ error: 'Não foi possível registrar: confira se o 08-tablet-sem-internet.sql do banco de ponto foi rodado.', codigo: 'falta_sql_ponto_08', detalhe: error.message }, 500);
+      }
+      return jsonResponse({ registrado: true, registro: data, nome: pessoa.nome, rostoStatus: decisao.status, pendente: decisao.pendente, semInternet: true });
+    }
+
     if (action === 'tablet_bater') {
       const esc = await escopoPonto();
       if (!esc) return jsonResponse({ error: 'O tablet de ponto precisa estar aberto com a conta do Administrador, do RH ou do responsável da filial.' }, 403);
@@ -778,6 +892,10 @@ serve(async (req: Request) => {
           );
       }
       const confirmadoRh = body.confirmadoRh === true; // o tablet só abre com Administrador, RH ou responsável da filial (escopoPonto)
+      if (body.offline !== undefined && body.offline !== null) {
+        if (confirmadoRh) return jsonResponse({ error: 'A confirmação do RH precisa de internet.', codigo: 'offline_invalida' }, 400);
+        return await baterSemInternet(pessoa, body);
+      }
       if (confirmadoRh) {
         const filialPin = await filialDoPedido(esc);
         if (filialPin === 'invalida') return jsonResponse({ error: 'Filial não encontrada.' }, 404);
@@ -940,7 +1058,7 @@ serve(async (req: Request) => {
       if (!esc) return jsonResponse({ error: 'Só o RH, o Administrador ou o responsável da filial conferem as batidas do tablet.' }, 403);
       const { data: regs, error } = await ponto
         .from('registros_ponto')
-        .select('id, perfil_id, tipo, registrado_em, selfie_path, rosto_status, rosto_distancia')
+        .select('*') // * em vez da lista: sem_internet só existe depois do 08-tablet-sem-internet.sql
         .eq('empresa_id', perfil.empresa_id)
         .eq('conferencia_rosto', 'pendente')
         .order('registrado_em', { ascending: true })
@@ -964,6 +1082,7 @@ serve(async (req: Request) => {
           tipo: r.tipo,
           registradoEm: r.registrado_em,
           rostoStatus: r.rosto_status,
+          semInternet: r.sem_internet === true,
           fotoUrl: await assinar(r.selfie_path),
           referenciaUrl: await assinar(refPorId[r.perfil_id]),
         }))

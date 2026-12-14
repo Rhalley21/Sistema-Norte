@@ -405,6 +405,7 @@ function renderSidebar() {
           .join('')}
       </nav>
 
+      ${typeof renderBotaoInstalarMenu === 'function' ? renderBotaoInstalarMenu() : ''}
       <button class="step-btn" style="margin-top:8px;opacity:.75;" onclick="sair()">
         <span class="num">⏻</span>Sair
       </button>

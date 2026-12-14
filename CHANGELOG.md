@@ -5,6 +5,28 @@ de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
 
+## v0.143.2 — "Instalar o app" para todos os aparelhos
+
+- O botão reconhece onde a pessoa está e mostra o caminho certo: Safari e Chrome no iPhone/iPad (e iPhone antigo, em que só o Safari instala), Chrome, Samsung, Firefox, Edge e Opera no Android, Chrome, Edge, Safari do Mac e Firefox no computador.
+- **Dentro do WhatsApp, Instagram, Facebook e outros apps** (que não deixam instalar): botão **Abrir no Chrome** (Android) ou **Abrir no Safari** (iPhone), mais o caminho manual.
+- Onde não der para instalar ali, sempre aparece **Copiar o link** (sem permissão para copiar, o link aparece para copiar à mão). E fica dito que, sem instalar, o sistema funciona normalmente pelo navegador.
+- **Também na tela de login:** "Instalar o app neste aparelho", embaixo do botão Entrar, para instalar antes de entrar.
+
+## v0.143.1 — "Instalar o app" no menu
+
+- Botão **Instalar o app** no menu, para qualquer pessoa, logo acima de Sair. No Chrome e no Edge (Android e computador) abre a janela de instalação do próprio navegador; no iPhone/iPad, no Safari do Mac, no navegador Samsung e no Firefox, mostra ali mesmo o caminho para aquele aparelho. Depois de instalado, o botão some.
+- **Corrigido (da v0.143.0):** quando o navegador avisava que o sistema pode ser instalado (isso acontece logo ao abrir a página), a tela era redesenhada mesmo antes do login. Agora só redesenha com o sistema já aberto.
+
+## v0.143.0 — Tablet de ponto como aplicativo e sem internet
+
+- **Sem internet, o ponto continua.** O tablet lê o rosto no próprio aparelho, guarda a batida (pessoa, marcação, foto e hora) e envia sozinho quando a internet volta, na ordem em que foram feitas. No alto da tela aparece "Sem internet: as batidas ficam guardadas…".
+- **A hora vale pelo relógio do servidor:** no envio, o tablet manda também a hora dele naquele momento; o servidor desconta o erro do relógio do tablet. Nada é duplicado (cada batida tem um código único) e nada se perde: o que não conferir (rosto, ordem, guardada há mais de 48h ou relógio muito errado) entra como pendente na **Conferência de ponto**, marcado "Feita sem internet", para o RH aprovar ou recusar. Guardada há mais de 31 dias ou de mês já fechado não entra sozinha: aparece em **Mais opções** para o RH tentar de novo ou descartar.
+- **Abre sem internet:** o tablet guarda a lista de nomes (só nome, código e filial; nada de rosto, CPF ou e-mail) e, se for aberto sem internet, mostra a lista guardada. Quando a internet volta, recarrega sozinho e envia o que ficou guardado. Nesse modo nada é salvo no sistema.
+- Sem internet, **Mais opções** e a **confirmação do RH com PIN** ficam indisponíveis (o PIN só é conferido no servidor). Bater o ponto pelo rosto continua.
+- **Aplicativo:** botão **Instalar como aplicativo** (Chrome/Android) ou instrução para iPad, na ativação do tablet e em Mais opções. Abre direto no sistema, sem a barra do navegador, em pé ou deitado, e pede tela cheia no primeiro toque. As telas e a biblioteca do rosto ficam guardadas no aparelho.
+- **Service worker mais seguro:** antes ele guardava cópia de tudo, inclusive respostas do Supabase; agora guarda só os arquivos do site e das bibliotecas. O cache antigo é apagado sozinho.
+- **Banco de ponto:** rodar `sql-ponto-db/08-tablet-sem-internet.sql` (colunas sem_internet, id_local e o desvio do relógio). Sem ele, as batidas guardadas esperam no tablet e não se perdem.
+
 ## v0.142.4 — Tablet da matriz só com a matriz
 
 - O tablet da **matriz** mostra só as pessoas que não são de nenhuma filial, como o tablet de cada filial mostra só a filial dele (na lista para bater o ponto e no cadastro de rostos). Quem é de uma filial desativada volta para a matriz.

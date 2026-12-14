@@ -140,6 +140,16 @@ async function ativarModoTablet() {
   render();
 }
 function pedirPinTablet(para) {
+  if (typeof semInternetAgora === 'function' && semInternetAgora()) {
+    // o PIN só é conferido no servidor: sem internet não abre Mais opções nem a confirmação do RH
+    pararCameraTablet();
+    _tab.tela = 'lista';
+    _tab.msg =
+      para === 'confirmar'
+        ? 'Sem internet: a confirmação do RH volta quando a internet voltar. A pessoa pode tentar o rosto de novo.'
+        : 'Sem internet: Mais opções volta quando a internet voltar. Bater o ponto continua funcionando.';
+    return render();
+  }
   pararCameraTablet();
   _tab.tela = 'pin';
   _tab.pinPara = para;
@@ -443,8 +453,11 @@ async function iniciarLeituraTablet() {
   }, 450);
 }
 async function enviarBatidaTablet({ descritor, foto }) {
-  mensagemCameraTablet('Conferindo…');
   _tab.ultimaFoto = foto;
+  // v0.143.0: sem internet, o rosto já foi lido aqui no tablet; a batida fica guardada e vai quando a internet voltar
+  if (typeof semInternetAgora === 'function' && semInternetAgora())
+    return guardarBatidaSemInternet({ descritor, foto });
+  mensagemCameraTablet('Conferindo…');
   const { data, error } = await sb.functions.invoke('ponto', {
     body: {
       action: 'tablet_bater',
@@ -455,6 +468,8 @@ async function enviarBatidaTablet({ descritor, foto }) {
       fotoBase64: foto,
     },
   });
+  if (error && typeof erroDeRede === 'function' && erroDeRede(error))
+    return guardarBatidaSemInternet({ descritor, foto });
   if (error || data?.error) {
     if (data?.codigo === 'sem_rosto') return mensagemCameraTablet('Olhe para a câmera.');
     pararCameraTablet();
@@ -496,6 +511,7 @@ function mostrarResultadoTablet(data) {
   setTimeout(() => {
     if (_tab.tela === 'resultado') voltarListaTablet();
   }, 4500);
+  if (typeof enviarFilaTablet === 'function' && _filaTabletQtd) enviarFilaTablet(); // a internet está boa: manda o que estava guardado
 }
 // Não deu para registrar pelo rosto: guarda uma foto do momento (se a câmera estiver aberta), desliga a câmera e mostra
 // o erro com a opção de o RH confirmar.
@@ -697,7 +713,12 @@ function pageTabletPonto() {
           : ''
       }
     </div>`;
-  return `<div class="tablet-ponto">${topo}${renderTelaTablet()}</div>`;
+  if (typeof salvarCacheTablet === 'function' && _tab.tela === 'lista') {
+    salvarCacheTablet(); // lista de nomes guardada para abrir sem internet
+    prepararTabletParaSemInternet(); // telas e biblioteca do rosto guardadas no aparelho (uma vez por abertura)
+  }
+  const aviso = typeof renderAvisoFilaTablet === 'function' ? renderAvisoFilaTablet() : '';
+  return `<div class="tablet-ponto">${topo}${aviso}${renderTelaTablet()}</div>`;
 }
 function renderTelaTablet() {
   const t = _tab;
@@ -719,9 +740,10 @@ function renderTelaTablet() {
     return `
       <div class="tab-resultado ${r.confirmadoRh ? 'tab-resultado-conferir' : ''}" role="status">
         <div class="tab-check" aria-hidden="true">✓</div>
-        <h2>${escaparHtml(r.rotulo)}: registrada às ${hora}</h2>
+        <h2>${escaparHtml(r.rotulo)}: ${r.guardada ? 'guardada' : 'registrada'} às ${hora}</h2>
         <p>${escaparHtml(r.nome)}</p>
         ${r.confirmadoRh ? '<p class="small-muted">Confirmada pelo RH.</p>' : ''}
+        ${r.guardada ? '<p class="small-muted">Sem internet agora: a batida ficou guardada no tablet e vai sozinha quando a internet voltar.</p>' : ''}
         <button class="btn btn-primary" onclick="voltarListaTablet()">Pronto</button>
       </div>`;
   }
@@ -736,6 +758,8 @@ function renderTelaTablet() {
           )
           .join('')}</div>
         <p class="small-muted">Fica liberado enquanto você mexe. Depois de ${GESTAO_TABLET_MIN} minutos parado, o tablet volta para a lista de nomes.</p>
+        ${typeof renderInstalarAppTablet === 'function' ? renderInstalarAppTablet() : ''}
+        ${typeof renderNaoEnviadasTablet === 'function' ? renderNaoEnviadasTablet() : ''}
         <div class="tab-gestao-saidas">
           <button class="btn btn-primary" onclick="_gestaoAte=0;voltarListaTablet()">Voltar ao início</button>
           <button class="btn btn-ghost" onclick="sairDoModoTablet()">Sair do modo tablet</button>
@@ -919,6 +943,7 @@ function renderAtivarTablet() {
       <div class="card">
         <h3>Ativar neste aparelho</h3>
         ${ativar}
+        ${typeof renderInstalarAppTablet === 'function' ? `<div style="margin-top:16px;">${renderInstalarAppTablet()}</div>` : ''}
       </div>
       <div class="card">
         <h3>Como fica</h3>
@@ -927,6 +952,7 @@ function renderAtivarTablet() {
           <li>Para bater o ponto, a pessoa toca no nome, escolhe Entrada, Saída para o almoço, Volta do almoço ou Saída, e olha para a câmera.</li>
           <li>Se o rosto não for o cadastrado, dá erro e a batida não entra. Se não ler de jeito nenhum, o RH toca em "RH confirmar" e digita o PIN.</li>
           <li>Para o ponto valer só no tablet, ligue "Bater ponto só no tablet" em Configurações.</li>
+          <li>Se a internet cair, o ponto continua: as batidas ficam guardadas no tablet e vão sozinhas quando ela voltar.</li>
         </ol>
         <p class="small-muted">Dica: fixe a tela do navegador no tablet (Android: "Fixar app"; iPad: "Acesso Guiado") para ninguém sair do sistema.</p>
       </div>
@@ -1018,12 +1044,12 @@ function renderRostoPendentes() {
   return `
     <div class="card">
       <h3>Batidas do tablet para conferir <small>${_rostoPendentes.length} esperando</small></h3>
-      <p class="small-muted">O rosto não foi confirmado (ou a pessoa ainda não tem rosto cadastrado). Compare as fotos e decida.</p>
+      <p class="small-muted">O rosto não foi confirmado, a pessoa ainda não tem rosto cadastrado, ou a batida foi feita sem internet e precisa de conferência. Compare as fotos e decida.</p>
       <div class="tab-pendentes">${_rostoPendentes
         .map(
           (p) => `<div class="tab-pendente">
             <div><b>${escaparHtml(p.nome)}</b> · ${p.tipo === 'entrada' ? 'Entrada' : 'Saída'} · ${escaparHtml(new Date(p.registradoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))}
-              <div class="small-muted">${p.rostoStatus === 'sem_cadastro' ? 'Sem rosto cadastrado' : 'Rosto não confirmado'}</div></div>
+              <div class="small-muted">${p.semInternet ? (p.rostoStatus === 'conferido' ? 'Feita sem internet: rosto confirmado, mas a hora ou a ordem precisa da sua conferência' : `Feita sem internet: ${p.rostoStatus === 'sem_cadastro' ? 'sem rosto cadastrado' : 'rosto não confirmado'}`) : p.rostoStatus === 'sem_cadastro' ? 'Sem rosto cadastrado' : 'Rosto não confirmado'}</div></div>
             <div class="tab-fotos">${foto(p.fotoUrl, 'Na batida')}${foto(p.referenciaUrl, 'Cadastro')}</div>
             <div style="display:flex;gap:8px;"><button class="btn btn-primary btn-sm" onclick="decidirBatidaTablet('${p.id}', 'aprovar')">Aprovar</button>
               <button class="btn btn-ghost btn-sm" onclick="decidirBatidaTablet('${p.id}', 'recusar')">Recusar</button></div>

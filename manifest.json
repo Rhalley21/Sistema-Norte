@@ -1,11 +1,12 @@
 {
-  "name": "Plataforma NORTE",
-  "short_name": "NORTE",
-  "description": "Metodologia NORTE — Avaliação de desempenho e PDI. Instituto INETRIS.",
-  "start_url": "./",
+  "name": "INETRIS · Sistema NORTE",
+  "short_name": "INETRIS",
+  "description": "Sistema NORTE do Instituto INETRIS: pessoas, desempenho e ponto (com o tablet de ponto que funciona sem internet).",
+  "id": "./app.html",
+  "start_url": "./app.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait-primary",
+  "orientation": "any",
   "background_color": "#0a2647",
   "theme_color": "#0a2647",
   "icons": [
