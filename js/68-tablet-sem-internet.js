@@ -496,17 +496,29 @@ function comoInstalarNoAparelho() {
         'Você abriu o sistema por dentro de outro aplicativo (WhatsApp, Instagram…), e ele não deixa instalar. Toque em <b>Abrir no Safari</b>; lá, toque em "Instalar o app" de novo.',
       acoes: [{ rotulo: 'Abrir no Safari', href: `x-safari-${link}` }, copiar],
       outra:
-        'Se não abrir: toque em <b>…</b> ou no ícone de bússola e em <b>Abrir no Safari</b>, ou copie o link e cole no Safari.',
+        'Se não abrir: toque em <b>…</b> ou no ícone da bússola e em <b>Abrir no Safari</b>, ou copie o link e cole no Safari. No Safari: Compartilhar → role para baixo → <b>Adicionar à Tela de Início</b>.',
     },
     ios: {
-      texto:
-        'No <b>Safari</b>, toque em <b>Compartilhar</b> (o quadrado com a seta, embaixo ou no alto) e depois em <b>Adicionar à Tela de Início</b>.',
-      acoes: [],
+      // v0.143.3: passo a passo completo. No iOS 26 o Compartilhar fica dentro do "…"; a opção fica no fim da lista;
+      // e o link aberto pelo WhatsApp/Instagram abre uma janela que parece o Safari, mas não tem a opção.
+      texto: `<ol class="instalar-passos">
+          <li><b>Esteja no Safari.</b> Se abriu o link pelo WhatsApp, Instagram ou e-mail, toque em <b>Abrir no Safari</b> aqui embaixo (ou no ícone da bússola, no canto da tela).</li>
+          <li>Toque em <b>Compartilhar</b> (o quadrado com a seta para cima). Não aparece? Toque nos <b>três pontinhos (…)</b> e depois em <b>Compartilhar</b>.</li>
+          <li><b>Role a lista para baixo</b> até <b>Adicionar à Tela de Início</b> e toque.</li>
+          <li>Se aparecer <b>Abrir como App Web</b>, deixe ligado. Toque em <b>Adicionar</b>.</li>
+        </ol>`,
+      acoes: [{ rotulo: 'Abrir no Safari', href: `x-safari-${link}` }, copiar],
+      outra:
+        'Ainda não aparece no fim da lista? Toque em <b>Editar Ações…</b> (última linha) e ative <b>Adicionar à Tela de Início</b>. No iPad, o Compartilhar fica no alto, ao lado da barra de endereço.',
     },
     'ios-outro': {
-      texto:
-        'Toque em <b>Compartilhar</b> (o quadrado com a seta; no Chrome fica na barra de endereço) e depois em <b>Adicionar à Tela de Início</b>. Se a opção não aparecer, abra o sistema no Safari.',
-      acoes: [copiar],
+      texto: `<ol class="instalar-passos">
+          <li>Toque em <b>Compartilhar</b> (o quadrado com a seta; no Chrome fica na barra de endereço, no alto). Não aparece? Toque nos <b>três pontinhos (…)</b> e depois em <b>Compartilhar</b>.</li>
+          <li><b>Role a lista para baixo</b> até <b>Adicionar à Tela de Início</b> e toque.</li>
+          <li>Toque em <b>Adicionar</b>.</li>
+        </ol>`,
+      acoes: [{ rotulo: 'Abrir no Safari', href: `x-safari-${link}` }, copiar],
+      outra: 'Se a opção não existir neste navegador, toque em <b>Abrir no Safari</b> e siga pelo Safari.',
     },
     'ios-antigo-outro': {
       texto:
@@ -564,6 +576,15 @@ function comoInstalarNoAparelho() {
   }[caso];
   return { caso, ...t };
 }
+// Para quem não tem a opção de instalar (celular da empresa com restrição, navegador antigo...): salvar nos
+// Favoritos sempre existe; o sistema abre igual pelo navegador.
+function semOpcaoDeInstalar(caso) {
+  if (/^ios|^app-ios/.test(caso))
+    return 'Salve nos Favoritos: no Safari, <b>Compartilhar</b> → <b>Adicionar aos Favoritos</b>. Depois é só abrir o Safari e tocar em INETRIS.';
+  if (/android|samsung|opera/.test(caso))
+    return 'Salve nos Favoritos: no menu do navegador, toque na <b>estrela ☆</b>. Depois é só abrir o navegador, ir em Favoritos e tocar em INETRIS.';
+  return 'Salve nos Favoritos: aperte <b>Ctrl+D</b> (no Mac, <b>⌘+D</b>) ou clique na <b>estrela ☆</b> da barra de endereço.';
+}
 function textoComoInstalar() {
   return comoInstalarNoAparelho().texto;
 }
@@ -600,7 +621,8 @@ function renderDicaInstalar() {
   return `<div class="instalar-app-dica" role="note" data-caso="${c.caso}">${c.texto}
       ${botoes ? `<div class="instalar-app-acoes">${botoes}</div>` : ''}
       ${c.outra ? `<div class="instalar-app-mais">${c.outra}</div>` : ''}
-      <div class="instalar-app-mais">Fica um ícone INETRIS na tela inicial e o sistema abre direto, sem a barra do navegador. Sem instalar, ele continua funcionando normalmente pelo navegador.</div>
+      <div class="instalar-app-mais">Fica um ícone INETRIS na tela inicial e o sistema abre direto, sem a barra do navegador.</div>
+      <div class="instalar-app-sem-opcao"><b>Seu aparelho não tem essa opção?</b> ${semOpcaoDeInstalar(c.caso)} O sistema funciona igual pelo navegador, e o login fica salvo.</div>
     </div>`;
 }
 function renderBotaoInstalarMenu() {

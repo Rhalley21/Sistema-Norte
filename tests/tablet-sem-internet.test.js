@@ -653,7 +653,7 @@ test('para todos: a dica mostra os botões; copiar o link funciona (e sem permis
     /<a class="btn btn-sm btn-primary" href="intent:\/\/sistema\.inetris\.com\.br\/app\.html#Intent;scheme=https;package=com\.android\.chrome;S\.browser_fallback_url=https%3A%2F%2F[^"]*;end"[^>]*>Abrir no Chrome<\/a>/
   );
   assert.match(html, /onclick="copiarLinkDoSistema\(\)">Copiar o link/);
-  assert.match(html, /continua funcionando normalmente pelo navegador/);
+  assert.match(html, /Seu aparelho não tem essa opção\?[\s\S]*estrela ☆[\s\S]*funciona igual pelo navegador/);
   let copiado = null;
   m.ctx.navigator.clipboard = { writeText: async (t) => (copiado = t) };
   await m.runA('await copiarLinkDoSistema()');
@@ -691,4 +691,49 @@ test('para todos: também na tela de login, sem desenhar o sistema por cima dela
   );
   m.ctx.window.matchMedia = (q) => ({ matches: q === '(display-mode: standalone)' });
   assert.equal(m.run('renderInstalarNoLogin()'), '', 'já instalado: some');
+});
+
+test('v0.143.3 iPhone: passo a passo completo (três pontinhos do iOS 26, rolar a lista, Editar Ações, abrir no Safari)', () => {
+  const m = montar();
+  m.ctx.location.origin = 'https://sistema.inetris.com.br';
+  m.ctx.navigator.platform = 'iPhone';
+  m.ctx.navigator.userAgent = UA.safariIphone;
+  const c = plano(m.run('comoInstalarNoAparelho()'));
+  assert.equal(c.caso, 'ios');
+  for (const r of [
+    /Esteja no Safari/,
+    /três pontinhos \(…\)/,
+    /Role a lista para baixo/,
+    /Adicionar à Tela de Início/,
+    /Abrir como App Web/,
+  ])
+    assert.match(c.texto, r);
+  assert.match(c.outra, /Editar Ações/);
+  assert.equal(
+    c.acoes[0].href,
+    'x-safari-https://sistema.inetris.com.br/app.html',
+    'WhatsApp no iPhone parece Safari: oferece abrir no Safari'
+  );
+  assert.equal(c.acoes[1].acao, 'copiarLinkDoSistema()');
+  m.ctx.navigator.userAgent = UA.chromeIphoneNovo;
+  const o = plano(m.run('comoInstalarNoAparelho()'));
+  assert.match(o.texto, /três pontinhos[\s\S]*Role a lista para baixo/);
+  assert.equal(o.acoes[0].rotulo, 'Abrir no Safari');
+});
+
+test('v0.143.4: quem não tem a opção de instalar sempre recebe a saída dos Favoritos, do jeito do aparelho', () => {
+  const m = montar();
+  m.ctx.window.matchMedia = () => ({ matches: false });
+  m.run('_comoInstalarAberto = true');
+  const ver = (ua, plataforma) => {
+    m.ctx.navigator.userAgent = ua;
+    m.ctx.navigator.platform = plataforma;
+    return m.run('renderDicaInstalar()');
+  };
+  assert.match(ver(UA.safariIphone, 'iPhone'), /Adicionar aos Favoritos/);
+  assert.match(ver(UA.instaIphone, 'iPhone'), /Adicionar aos Favoritos/);
+  assert.match(ver(UA.whatsAndroid, 'Linux'), /estrela ☆[\s\S]*Favoritos/);
+  assert.match(ver('Mozilla/5.0 (Windows NT 10.0; rv:121.0) Gecko/20100101 Firefox/121.0', 'Win32'), /Ctrl\+D/);
+  for (const ua of Object.values(UA))
+    assert.match(ver(ua, /iPhone/.test(ua) ? 'iPhone' : 'Linux'), /Seu aparelho não tem essa opção/);
 });

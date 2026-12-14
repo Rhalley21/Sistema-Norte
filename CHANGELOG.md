@@ -5,6 +5,14 @@ de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
 
+## v0.143.4 — Para quem não tem a opção de instalar
+
+- Embaixo do passo a passo de instalar aparece "Seu aparelho não tem essa opção?", com a saída que existe em qualquer aparelho: salvar nos Favoritos (no iPhone pelo Compartilhar, no Android pela estrela, no computador com Ctrl+D). O sistema funciona igual pelo navegador e o login fica salvo.
+
+## v0.143.3 — iPhone: passo a passo completo para instalar
+
+- No iPhone/iPad a opção "Adicionar à Tela de Início" não aparecia para quem seguia o caminho antigo. Agora o passo a passo cobre os três motivos: no iOS 26 o Compartilhar fica dentro dos três pontinhos (…); a opção fica no fim da lista (é preciso rolar, e se não estiver lá, "Editar Ações…"); e o link aberto pelo WhatsApp/Instagram abre uma janela que parece o Safari mas não tem a opção (botão **Abrir no Safari**).
+
 ## v0.143.2 — "Instalar o app" para todos os aparelhos
 
 - O botão reconhece onde a pessoa está e mostra o caminho certo: Safari e Chrome no iPhone/iPad (e iPhone antigo, em que só o Safari instala), Chrome, Samsung, Firefox, Edge e Opera no Android, Chrome, Edge, Safari do Mac e Firefox no computador.
