@@ -267,7 +267,8 @@ function decidirRosto(temCadastro: boolean, distancia: number | null, confirmado
 // rosto: conferido (o rosto bateu, mas sem a prova de vida), não conferido ou sem cadastro.
 function decidirFotoAssim(temCadastro: boolean, distancia: number | null) {
   const d = decidirRosto(temCadastro, distancia, false);
-  return { registrar: true, status: d.status, motivo: 'foto_assim', pendente: true };
+  // v0.144.9: se o rosto da foto confere com o cadastro, entra direto; senão vai para o RH conferir
+  return { registrar: true, status: d.status, motivo: 'foto_assim', pendente: d.status !== 'conferido' };
 }
 // v0.144.5: o RH lança uma batida que a pessoa não conseguiu bater (ex.: o tablet falhou e ela chegou às 8h). Fica
 // marcada como "lançada pelo RH" (origem 'rh', com quem lançou), nunca muda nem apaga uma batida que já existe.
@@ -1037,7 +1038,7 @@ serve(async (req: Request) => {
           rosto_status: decisao.status,
           rosto_distancia: distancia === null ? null : Math.round(distancia * 1000) / 1000,
           // confirmada pelo RH no tablet: já entra conferida, por quem estava logado
-          conferencia_rosto: confirmadoRh ? 'aprovada' : fotoAssim ? 'pendente' : null,
+          conferencia_rosto: confirmadoRh ? 'aprovada' : fotoAssim && 'pendente' in decisao && decisao.pendente ? 'pendente' : null,
           conferido_por: confirmadoRh ? perfil.id : null,
           conferido_em: confirmadoRh ? new Date().toISOString() : null,
           registrado_por: perfil.id,
@@ -1045,7 +1046,7 @@ serve(async (req: Request) => {
         .select('id, tipo, registrado_em')
         .single();
       if (error) return jsonResponse({ error: 'Não foi possível registrar: confira se o 07-rosto-tablet.sql do banco de ponto foi rodado.', detalhe: error.message }, 500);
-      return jsonResponse({ registrado: true, registro: data, nome: pessoa.nome, rostoStatus: decisao.status, confirmadoRh, pendente: fotoAssim });
+      return jsonResponse({ registrado: true, registro: data, nome: pessoa.nome, rostoStatus: decisao.status, confirmadoRh, pendente: fotoAssim && 'pendente' in decisao && !!decisao.pendente });
     }
 
     if (action === 'batida_lancar_rh') {

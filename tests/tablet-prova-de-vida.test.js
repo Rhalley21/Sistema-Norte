@@ -30,6 +30,7 @@ function montar({ papel = 'owner', perfil = 'dono' } = {}) {
     'js/32-page-conferencia-ponto.js',
   ])
     vm.runInContext(ler(f), ctx, { filename: f });
+  vm.runInContext('TABLET_PEDIR_GIRO = true;', ctx); // estes testes são da prova de vida com o giro (desligada no 0.144.9)
   const reg = { chamadas: [], toasts: [], confirmar: true };
   Object.assign(ctx, {
     showToast: (m) => reg.toasts.push(m),
@@ -372,9 +373,12 @@ test('0.144.4 servidor: foto assim exige a foto, entra sempre pendente para o RH
   const a = acao('tablet_bater');
   assert.match(a, /const fotoAssim = body\.fotoAssim === true && !confirmadoRh;/);
   assert.match(a, /if \(!foto && !confirmadoRh\) return jsonResponse/);
-  assert.match(a, /conferencia_rosto: confirmadoRh \? 'aprovada' : fotoAssim \? 'pendente' : null/);
+  assert.match(
+    a,
+    /conferencia_rosto: confirmadoRh \? 'aprovada' : fotoAssim && 'pendente' in decisao && decisao\.pendente \? 'pendente' : null/
+  );
   assert.ok(a.indexOf('if (!esc)') < a.indexOf('fotoAssim'), 'só depois de conferir que o tablet é do Admin/RH/filial');
-  assert.match(SERVIDOR, /function decidirFotoAssim[\s\S]{0,200}pendente: true/);
+  assert.match(SERVIDOR, /function decidirFotoAssim[\s\S]{0,300}pendente: d\.status !== 'conferido'/);
 });
 
 test('0.144.3 prova de vida: guarda a melhor foto de frente e foto parada continua sem passar', () => {
@@ -471,4 +475,31 @@ test('0.144.7 uma batida por vez: tocar em Tirar foto durante um envio não mand
   assert.equal(chamadas, 1);
   assert.equal(m.run('_tab.tela'), 'resultado');
   assert.equal(m.run('_tab.enviando'), false);
+});
+
+test('0.144.9 sem pedir o giro: o primeiro rosto lido já é mandado; o servidor decide', () => {
+  const m = montar();
+  m.run('TABLET_PEDIR_GIRO = false;');
+  const passo = (l) => plano(m.run(`passoProvaDeVida(null, ${JSON.stringify(l)})`));
+  assert.equal(passo({ aviso: 'Só uma pessoa na frente da câmera, por favor.' }).enviar, undefined);
+  assert.equal(passo(null).msg, 'Olhe para a câmera.');
+  assert.equal(passo({ descritor: [1, 2], foto: 'F', nota: 0.45 }).enviar, undefined); // borrado: espera
+  const p = passo({ descritor: [1, 2], foto: 'F', razao: 0.7, nota: 0.6 });
+  assert.deepEqual(p.enviar, { descritor: [1, 2], foto: 'F' });
+  assert.equal(ler('js/63-tablet-ponto.js').match(/let TABLET_PEDIR_GIRO = (\w+);/)[1], 'false');
+});
+
+test('0.144.9 servidor: Tirar foto com o rosto que confere entra direto; sem conferir vai para o RH', () => {
+  const ini = SERVIDOR.indexOf('function decidirRosto(');
+  const fim = SERVIDOR.indexOf('\n}\n', SERVIDOR.indexOf('function decidirFotoAssim(')) + 3;
+  const nodeModule = require('node:module');
+  if (typeof nodeModule.stripTypeScriptTypes !== 'function') return;
+  const consts = (SERVIDOR.match(/const ROSTO_LIMIAR = [^;]+;/) || [''])[0];
+  const ctx = vm.createContext({});
+  vm.runInContext(nodeModule.stripTypeScriptTypes(consts.replace('const', 'var') + SERVIDOR.slice(ini, fim)), ctx);
+  assert.equal(ctx.decidirFotoAssim(true, 0.3).pendente, false);
+  assert.equal(ctx.decidirFotoAssim(true, 0.3).status, 'conferido');
+  assert.equal(ctx.decidirFotoAssim(true, 0.9).pendente, true);
+  assert.equal(ctx.decidirFotoAssim(false, null).pendente, true);
+  assert.equal(ctx.decidirFotoAssim(true, null).pendente, true);
 });

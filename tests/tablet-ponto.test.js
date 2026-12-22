@@ -144,7 +144,10 @@ test('servidor: a pessoa tem de ser da MESMA empresa e estar ativa; o rosto é c
   assert.match(t, /return jsonResponse\(\{ registrado: false, motivo: decisao\.motivo \}\);/);
   assert.match(t, /conferido_por: confirmadoRh \? perfil\.id : null,/);
   assert.match(t, /perfil_id: pessoa\.id,/);
-  assert.match(t, /conferencia_rosto: confirmadoRh \? 'aprovada' : fotoAssim \? 'pendente' : null,/);
+  assert.match(
+    t,
+    /conferencia_rosto: confirmadoRh \? 'aprovada' : fotoAssim && 'pendente' in decisao && decisao\.pendente \? 'pendente' : null,/
+  );
   assert.match(t, /registrado_por: perfil\.id,/);
   assert.ok(
     !/descritores/.test(t.slice(t.indexOf('return jsonResponse({ registrado: true'))),

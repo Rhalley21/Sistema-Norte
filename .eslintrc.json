@@ -1356,7 +1356,8 @@
     "aprovarPendentesComRostoConferido": "writable",
     "enviarBatidaTabletAgora": "writable",
     "buscarPessoaLancar": "writable",
-    "marcarVariosLancar": "writable"
+    "marcarVariosLancar": "writable",
+    "TABLET_PEDIR_GIRO": "writable"
   },
   "rules": {
     "no-unused-vars": "off",

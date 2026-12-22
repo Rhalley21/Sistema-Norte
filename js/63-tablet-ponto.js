@@ -32,6 +32,9 @@ const FACE_API_BASE = 'vendor/face-api';
 // Medida: onde o nariz está entre os cantos de fora dos olhos (0,5 = de frente).
 // v0.144.3: um pouco mais fácil (de frente até 0,09; virou a partir de 0,12). Uma foto treme no máximo ~0,06, então
 // continua sem passar.
+// v0.144.9: o tablet não pede mais para virar o rosto (o cliente achava que não lia). A foto de uma foto da MESMA pessoa
+// passaria; a de outra pessoa continua barrada pela comparação com o cadastro no servidor.
+let TABLET_PEDIR_GIRO = false;
 const VIVO_FRONTAL = 0.09;
 const VIVO_VIROU = 0.12;
 // v0.144.4: sem exigência de enquadramento (perto, longe, no meio): basta o tablet achar o rosto. E se a pessoa não
@@ -474,6 +477,16 @@ function distanciaRostos(a, b) {
 // Um passo da prova de vida, a cada leitura da câmera. Guarda o rosto de frente (é ele que vai para o servidor, com a
 // foto) e espera o rosto virado (ou o contrário). Só manda quando tem os dois e eles são da mesma pessoa.
 function passoProvaDeVida(estado, lido) {
+  // v0.144.9: sem pedir para virar o rosto. Rosto lido no círculo -> manda; o servidor compara com o cadastro e, se
+  // conferir, registra direto. (Para voltar a pedir o giro, TABLET_PEDIR_GIRO = true.)
+  if (!TABLET_PEDIR_GIRO) {
+    if (!lido || lido.aviso || !lido.descritor)
+      return { estado: null, msg: (lido && lido.aviso) || 'Olhe para a câmera.' };
+    // leitura fraca (rosto ainda se mexendo, borrado): espera a próxima, para não gastar uma tentativa à toa
+    if (typeof lido.nota === 'number' && lido.nota < 0.6)
+      return { estado: null, msg: 'Fique parado olhando para a câmera.' };
+    return { estado: null, enviar: { descritor: lido.descritor, foto: lido.foto } };
+  }
   const e = { frontal: (estado && estado.frontal) || null, virado: (estado && estado.virado) || null };
   if (!lido || lido.aviso) return { estado: e, msg: (lido && lido.aviso) || 'Olhe para a câmera.' };
   if (typeof lido.razao !== 'number') return { estado: e, msg: 'Olhe para a câmera.' };
