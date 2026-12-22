@@ -22,6 +22,7 @@ let _tabletSemInternet = false; // abriu sem internet (com a lista guardada)
 let _filaTabletQtd = 0; // batidas esperando envio (para o aviso no topo)
 let _filaTabletNaoEnviadas = []; // recusadas pelo servidor (mês fechado, muito antiga...): o RH vê em Mais opções
 let _filaEnviando = false;
+let _filaMotivoEspera = ''; // v0.144.2: por que a fila ainda não foi (falta SQL, login...), mostrado no aviso do topo
 
 // ---------- guardar no aparelho (IndexedDB; reserva: localStorage) ----------
 let _filaDbP = null;
@@ -177,9 +178,13 @@ async function enviarFilaTablet() {
       });
       if (!error && data && data.registrado) {
         await filaTabletApagar(item.idLocal);
+        _filaMotivoEspera = '';
         continue;
       }
-      if (erroDeRede(error)) break; // a internet caiu de novo
+      if (erroDeRede(error)) {
+        _filaMotivoEspera = 'o tablet ainda não alcança o servidor';
+        break; // a internet caiu de novo
+      }
       const status = error && error.context && error.context.status;
       const motivo = await mensagemDeErroFuncao(error, data, 'O servidor não aceitou a batida.');
       if (status && status >= 400 && status < 500 && status !== 401 && status !== 429) {
@@ -187,6 +192,7 @@ async function enviarFilaTablet() {
         await filaTabletGravar({ ...item, recusada: true, motivo, descritor: null });
         continue;
       }
+      _filaMotivoEspera = status === 401 ? 'o login do tablet venceu: feche e abra o sistema e entre de novo' : motivo;
       break; // 401 (login), 429, 5xx (falta SQL, servidor fora): mantém e tenta depois
     }
   } catch (e) {
@@ -195,6 +201,12 @@ async function enviarFilaTablet() {
     _filaEnviando = false;
   }
   if (await atualizarContagemFilaTablet()) render();
+}
+async function enviarFilaTabletAgora() {
+  _filaMotivoEspera = '';
+  render();
+  await enviarFilaTablet();
+  render();
 }
 async function descartarBatidaNaoEnviada(idLocal) {
   if (!confirm('Descartar esta batida? Ela não vai para o ponto. Se for o caso, lance pelo RH como justificativa.'))
@@ -217,7 +229,11 @@ function renderAvisoFilaTablet() {
   if (semInternetAgora())
     return `<div class="tab-aviso-rede tab-aviso-sem" role="status"><b>Sem internet.</b> O ponto continua funcionando: as batidas ficam guardadas no tablet${_filaTabletQtd ? ` (${_filaTabletQtd === 1 ? '1 guardada' : `${_filaTabletQtd} guardadas`})` : ''} e vão sozinhas quando a internet voltar.</div>`;
   if (_filaTabletQtd)
-    return `<div class="tab-aviso-rede" role="status">Enviando ${_filaTabletQtd === 1 ? '1 batida guardada' : `${_filaTabletQtd} batidas guardadas`} sem internet…</div>`;
+    return `<div class="tab-aviso-rede${_filaMotivoEspera ? ' tab-aviso-sem' : ''}" role="status">${
+      _filaMotivoEspera
+        ? `<b>${_filaTabletQtd === 1 ? '1 batida feita sem internet ainda não foi enviada' : `${_filaTabletQtd} batidas feitas sem internet ainda não foram enviadas`}.</b> Motivo: ${escaparHtml(_filaMotivoEspera)}. Ela fica guardada no tablet e o sistema tenta de novo a cada minuto. <button class="btn btn-sm btn-primary" onclick="enviarFilaTabletAgora()">Tentar agora</button>`
+        : `Enviando ${_filaTabletQtd === 1 ? '1 batida guardada' : `${_filaTabletQtd} batidas guardadas`} sem internet…`
+    }</div>`;
   return '';
 }
 function renderNaoEnviadasTablet() {
@@ -311,6 +327,21 @@ function quandoInternetVoltar() {
   }
   enviarFilaTablet();
 }
+// v0.144.2: o tablet que abriu sem internet (ou num wi-fi sem internet) testa o servidor a cada 30 s. Se o wi-fi já
+// estava "ligado", o navegador nunca avisa que a internet voltou, e a fila ficava presa no tablet.
+const TESTE_SERVIDOR_MS = 30000;
+let _ultimoTesteServidor = 0;
+async function testarServidorNoModoSemInternet() {
+  if (!_tabletSemInternet || Date.now() - _ultimoTesteServidor < TESTE_SERVIDOR_MS - 1000) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  _ultimoTesteServidor = Date.now();
+  try {
+    const { data, error } = await sb.functions.invoke('ponto', { body: { action: 'ping' } });
+    if (!error && data && data.ok) quandoInternetVoltar();
+  } catch (e) {
+    /* continua sem internet */
+  }
+}
 function quandoInternetCair() {
   if (modoTabletAtivo()) render();
 }
@@ -334,6 +365,7 @@ if (typeof window !== 'undefined' && window.addEventListener) {
       manterFuncaoAcordada();
     }
   }, FILA_ENVIO_INTERVALO_MS);
+  setInterval(testarServidorNoModoSemInternet, TESTE_SERVIDOR_MS);
 }
 
 // ---------- aplicativo: guardar as telas no aparelho e instalar ----------

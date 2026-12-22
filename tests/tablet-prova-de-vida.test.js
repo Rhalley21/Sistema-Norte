@@ -240,3 +240,81 @@ test('conferência: com o celular liberado, o RH vê o aviso e liga "só no tabl
   );
   assert.doesNotMatch(r.run('pageConferenciaPonto()'), /Hoje também dá para bater/);
 });
+
+// ---------------- v0.144.1: câmera mais rápida ----------------
+function comCamera() {
+  const m = montar();
+  const cam = { pedidos: 0, paradas: 0, timers: [] };
+  const trilha = () => ({
+    readyState: 'live',
+    stop() {
+      this.readyState = 'ended';
+      cam.paradas++;
+    },
+  });
+  m.ctx.navigator = {
+    onLine: true,
+    mediaDevices: {
+      getUserMedia: async () => {
+        cam.pedidos++;
+        const t = trilha();
+        return { getTracks: () => [t] };
+      },
+    },
+  };
+  m.ctx.setTimeout = (fn, ms) => (cam.timers.push({ fn, ms }), cam.timers.length);
+  m.ctx.clearTimeout = () => {};
+  m.ctx.setInterval = () => 0;
+  m.ctx.clearInterval = () => {};
+  const video = { srcObject: null, play: async () => {}, videoWidth: 640 };
+  m.ctx.document.getElementById = (id) => (id === 'tab-video' ? video : null);
+  m.run("state.colaboradores = [{ id: 'c1', nome: 'Ana', perfilId: 'p-ana' }]; _filiais = [];");
+  return { m, cam, video };
+}
+
+test('câmera: começa a ligar quando a pessoa toca no nome (antes de escolher a marcação)', async () => {
+  const { m, cam } = comCamera();
+  m.run("escolherPessoaTablet('p-ana')");
+  assert.equal(cam.pedidos, 1, 'já pediu a câmera');
+  assert.equal(m.run('_tab.tela'), 'escolher', 'ainda escolhendo a marcação');
+  await m.runA('await prepararCameraTablet()');
+  assert.equal(cam.pedidos, 1, 'não pede duas vezes');
+  // ao abrir a tela da câmera, usa a que já está ligada
+  m.run("_tab.tela = 'camera'");
+  await m.runA('await ligarCameraTablet()');
+  assert.equal(cam.pedidos, 1);
+});
+
+test('câmera: fica pronta 2 minutos depois da batida (a próxima pessoa não espera) e então desliga', async () => {
+  const { m, cam } = comCamera();
+  await m.runA('await prepararCameraTablet()');
+  m.run('pararCameraTablet()');
+  assert.equal(cam.paradas, 0, 'não desligou na hora');
+  const t = cam.timers.at(-1);
+  assert.equal(t.ms, 2 * 60000);
+  // a próxima pessoa dentro dos 2 minutos: usa a mesma câmera
+  await m.runA('await prepararCameraTablet()');
+  assert.equal(cam.pedidos, 1);
+  // passaram os 2 minutos: desliga (luz apaga)
+  m.run('pararCameraTablet()');
+  cam.timers.at(-1).fn();
+  assert.equal(cam.paradas, 1);
+  assert.equal(m.run('cameraTabletViva()'), false);
+  await m.runA('await prepararCameraTablet()');
+  assert.equal(cam.pedidos, 2, 'depois de desligada, liga de novo quando precisar');
+});
+
+test('câmera: desliga na hora ao sair do modo tablet e quando a tela sai da frente', async () => {
+  const { m, cam } = comCamera();
+  await m.runA('await prepararCameraTablet()');
+  m.run('desligarCameraTablet()');
+  assert.equal(cam.paradas, 1);
+  const t = ler('js/63-tablet-ponto.js');
+  assert.match(t, /function sairDoModoTablet\(\) \{\s*desligarCameraTablet\(\);/);
+  assert.match(t, /visibilitychange[\s\S]{0,80}if \(document\.hidden\) desligarCameraTablet\(\);/);
+  assert.match(
+    t,
+    /_tabLaco = setInterval\(lerAgora, 450\);\s*lerAgora\(\);/,
+    'a primeira leitura não espera o intervalo'
+  );
+});

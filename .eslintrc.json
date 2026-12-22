@@ -1333,7 +1333,14 @@
     "VIVO_MESMA_PESSOA": "writable",
     "confComoFoiConferida": "writable",
     "ligarSoTabletPelaConferencia": "writable",
-    "renderAvisoSoTablet": "writable"
+    "renderAvisoSoTablet": "writable",
+    "prepararCameraTablet": "writable",
+    "desligarCameraTablet": "writable",
+    "cameraTabletViva": "writable",
+    "CAMERA_PRONTA_MS": "writable",
+    "enviarFilaTabletAgora": "writable",
+    "testarServidorNoModoSemInternet": "writable",
+    "_filaMotivoEspera": "writable"
   },
   "rules": {
     "no-unused-vars": "off",

@@ -5,6 +5,12 @@ de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
 
+## v0.144.1 — Tablet: câmera abre mais rápido
+
+- A câmera começa a ligar assim que a pessoa toca no nome (enquanto escolhe Entrada/Saída), em vez de só depois da marcação.
+- Depois de cada batida, a câmera fica pronta por 2 minutos: na fila da troca de turno, a próxima pessoa não espera ligar de novo. Passados os 2 minutos (ou ao sair do modo tablet, ou se a tela sair da frente), desliga sozinha. Nesse tempo nada é lido nem guardado.
+- A primeira leitura do rosto acontece na hora em que a câmera abre (antes esperava meio segundo).
+
 ## v0.144.0 — Tablet: foto não passa e batida mais rápida
 
 - **Prova de vida no tablet:** a pessoa olha de frente e depois vira o rosto devagar para o lado. Uma foto (impressa ou na tela de outro celular) não vira — o nariz continua no meio dos olhos —, então não passa. O rosto de frente e o virado têm de ser da mesma pessoa. Quem não conseguir em 25 segundos vai para a tela de falha, com a opção de o RH confirmar com o PIN.

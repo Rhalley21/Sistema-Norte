@@ -191,6 +191,7 @@ async function confirmarPinTablet() {
   }
 }
 function sairDoModoTablet() {
+  desligarCameraTablet();
   try {
     localStorage.removeItem(TABLET_CHAVE);
   } catch (e) {
@@ -368,27 +369,69 @@ async function aquecerFaceApi(fa) {
   }
 }
 let _tabStream = null;
+let _tabStreamP = null; // a câmera está ligando (promessa)
+let _tabDesligar = null;
 let _tabLaco = null;
 let _tabLimite = null;
+// v0.144.1: ligar a câmera leva 1–2 segundos em muitos tablets. Agora ela começa a ligar quando a pessoa toca no
+// nome (enquanto escolhe a marcação) e fica pronta por 2 minutos depois de cada batida (fila na troca de turno).
+// Nada é lido nem guardado nesse tempo: a leitura do rosto só acontece na tela da câmera.
+const CAMERA_PRONTA_MS = 2 * 60000;
+function cameraTabletViva() {
+  return !!_tabStream && _tabStream.getTracks().some((t) => t.readyState === 'live');
+}
+function prepararCameraTablet() {
+  clearTimeout(_tabDesligar);
+  _tabDesligar = null;
+  if (cameraTabletViva()) return Promise.resolve(_tabStream);
+  if (_tabStreamP) return _tabStreamP;
+  if (typeof navigator === 'undefined' || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)
+    return Promise.reject(new Error('Este aparelho não tem câmera disponível.'));
+  _tabStreamP = navigator.mediaDevices
+    .getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } }, audio: false })
+    .then((stream) => {
+      _tabStream = stream;
+      return stream;
+    })
+    .finally(() => {
+      _tabStreamP = null;
+    });
+  return _tabStreamP;
+}
 async function ligarCameraTablet() {
   const video = document.getElementById('tab-video');
   if (!video) return null;
-  _tabStream = await navigator.mediaDevices.getUserMedia({
-    video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
-    audio: false,
-  });
-  video.srcObject = _tabStream;
+  const stream = await prepararCameraTablet();
+  if (video.srcObject !== stream) video.srcObject = stream;
   await video.play();
   return video;
 }
+// Para a leitura; a câmera fica pronta por mais 2 minutos e então desliga sozinha.
 function pararCameraTablet() {
   clearInterval(_tabLaco);
   clearTimeout(_tabLimite);
   _tabLaco = null;
   _tabLimite = null;
+  if (_tabStream || _tabStreamP) {
+    clearTimeout(_tabDesligar);
+    _tabDesligar = setTimeout(desligarCameraTablet, CAMERA_PRONTA_MS);
+  }
+}
+// Desliga de verdade (luz da câmera apaga): depois dos 2 minutos, ao sair do modo tablet ou se a tela sair da frente.
+function desligarCameraTablet() {
+  clearInterval(_tabLaco);
+  clearTimeout(_tabLimite);
+  clearTimeout(_tabDesligar);
+  _tabLaco = null;
+  _tabLimite = null;
+  _tabDesligar = null;
   if (_tabStream) _tabStream.getTracks().forEach((t) => t.stop());
   _tabStream = null;
 }
+if (typeof document !== 'undefined' && document.addEventListener)
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) desligarCameraTablet();
+  });
 function fotoDoVideo(video) {
   const canvas = document.createElement('canvas');
   const largura = Math.min(640, video.videoWidth || 640);
@@ -469,6 +512,7 @@ function escolherPessoaTablet(perfilId) {
   _tab.marcacao = null;
   _tab.msg = '';
   render();
+  prepararCameraTablet().catch(() => {}); // já começa a ligar a câmera enquanto a pessoa escolhe a marcação
 }
 // Depois do nome, a pessoa escolhe: entrada, saída para o almoço, volta do almoço ou saída. Aí abre a câmera.
 function escolherMarcacaoTablet(id) {
@@ -498,7 +542,7 @@ async function iniciarLeituraTablet() {
   _tabLimite = setTimeout(() => {
     if (_tab.tela === 'camera') irParaFalhaTablet('nao_leu');
   }, TABLET_ESPERA_ROSTO_MS);
-  _tabLaco = setInterval(async () => {
+  const lerAgora = async () => {
     if (_tab.ocupado || _tab.tela !== 'camera') return;
     _tab.ocupado = true;
     try {
@@ -512,7 +556,9 @@ async function iniciarLeituraTablet() {
     } finally {
       _tab.ocupado = false;
     }
-  }, 450);
+  };
+  _tabLaco = setInterval(lerAgora, 450);
+  lerAgora(); // a primeira leitura já, sem esperar o primeiro intervalo
 }
 async function enviarBatidaTablet({ descritor, foto }) {
   _tab.ultimaFoto = foto;

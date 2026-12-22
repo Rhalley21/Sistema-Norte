@@ -737,3 +737,13 @@ test('v0.143.4: quem não tem a opção de instalar sempre recebe a saída dos F
   for (const ua of Object.values(UA))
     assert.match(ver(ua, /iPhone/.test(ua) ? 'iPhone' : 'Linux'), /Seu aparelho não tem essa opção/);
 });
+
+test('0.144.2: batida guardada que o servidor recusou mostra o motivo e o botão Tentar agora', () => {
+  const fs = require('fs');
+  const src = fs.readFileSync(require('path').join(__dirname, '..', 'js', '68-tablet-sem-internet.js'), 'utf8');
+  assert.match(src, /_filaMotivoEspera =\s*\n?\s*status === 401/);
+  assert.match(src, /ainda não foi enviada/);
+  assert.match(src, /enviarFilaTabletAgora\(\)/);
+  assert.match(src, /setInterval\(testarServidorNoModoSemInternet, TESTE_SERVIDOR_MS\)/);
+  assert.match(src, /action: 'ping'/);
+});
