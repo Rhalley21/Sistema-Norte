@@ -170,9 +170,9 @@ test('responsável: vê no menu as telas do ponto da filial (e não as do RH)', 
   const m = montar();
   assert.equal(m.run('souResponsavelFilial()'), true);
   const ids = plano(m.run('stepsVisiveis().map((s) => s.id)'));
-  for (const id of ['tablet_ponto', 'justificativas_ponto', 'em_rota', 'espelho_ponto'])
-    assert.ok(ids.includes(id), id);
-  for (const id of ['filiais', 'folgas_ponto', 'conferencia_ponto']) assert.ok(!ids.includes(id), id);
+  for (const id of ['tablet_ponto', 'justificativas_ponto', 'em_rota', 'espelho_ponto', 'conferencia_ponto'])
+    assert.ok(ids.includes(id), id); // v0.143.5: a Conferência de ponto também (só a filial dele)
+  for (const id of ['filiais', 'folgas_ponto']) assert.ok(!ids.includes(id), id);
   const comum = montar({ perfil: 'ninguem' });
   assert.ok(
     !plano(comum.run('stepsVisiveis().map((s) => s.id)')).includes('tablet_ponto'),
@@ -285,4 +285,76 @@ test('v0.142.4 servidor: cada tablet só bate o ponto das pessoas dele (matriz o
   // o tablet manda de onde é nas duas batidas (rosto e confirmação do RH)
   const cli = ler('js/63-tablet-ponto.js');
   assert.equal((cli.match(/action: 'tablet_bater',[\s\S]{0,200}?filialId: filialDoTabletAtual\(\)/g) || []).length, 2);
+});
+
+// ---------------- v0.143.5: Conferência de ponto nas filiais ----------------
+function comConferencia(opts) {
+  const m = montar(opts);
+  vm.runInContext(ler('js/32-page-conferencia-ponto.js'), m.ctx, { filename: 'js/32-page-conferencia-ponto.js' });
+  Object.assign(m.ctx, {
+    renderSecaoAprovacaoJustificativas: () => '<section>JUSTIFICATIVAS</section>',
+    renderSecaoSubstituto: () => '<section>SUBSTITUTO</section>',
+    renderSecaoCompetencias: () => '<section>COMPETENCIAS</section>',
+    renderRostoPendentes: () => '',
+    renderCardEspelhoPonto: () => '',
+    dataLocalISO: (d) => d.toISOString().slice(0, 10),
+  });
+  m.run(`_confJaCarregou = true; _confRegistros = [
+    { id: 'r1', perfil_id: 'p1', nome: 'Zé da filial', tipo: 'entrada', registrado_em: '2026-12-10T11:00:00Z', validado_qr: false, selfieUrl: null },
+    { id: 'r2', perfil_id: 'p2', nome: 'Ana da matriz', tipo: 'entrada', registrado_em: '2026-12-10T11:05:00Z', validado_qr: false, selfieUrl: null },
+    { id: 'r3', perfil_id: 'p3', nome: 'Bia de Sorocaba', tipo: 'saida', registrado_em: '2026-12-10T20:00:00Z', validado_qr: false, selfieUrl: null } ];`);
+  return m;
+}
+
+test('conferência na filial: o responsável vê a filial dele, sem fechar o mês nem substituto', () => {
+  const m = comConferencia();
+  const html = m.run('pageConferenciaPonto()');
+  assert.match(html, /Batidas das pessoas da <b>Filial Campinas<\/b>/);
+  assert.match(html, /JUSTIFICATIVAS/, 'aprova as justificativas da filial');
+  assert.doesNotMatch(html, /COMPETENCIAS/, 'fechar o mês é da empresa toda');
+  assert.doesNotMatch(html, /SUBSTITUTO/);
+  assert.doesNotMatch(html, /id="conf_onde"/, 'o filtro matriz/filial é do RH');
+});
+
+test('conferência: Administrador/RH escolhem matriz, uma filial ou todas', () => {
+  const m = comConferencia({ papel: 'rh', perfil: 'rh1' });
+  let html = m.run('pageConferenciaPonto()');
+  assert.match(html, /COMPETENCIAS/);
+  assert.match(
+    html,
+    /id="conf_onde"[\s\S]*Matriz e filiais[\s\S]*Só a matriz[\s\S]*Filial Campinas[\s\S]*Filial Sorocaba/
+  );
+  const nomes = () => plano(m.run('confRegistrosVisiveis().map((r) => r.nome)'));
+  assert.deepEqual(nomes(), ['Zé da filial', 'Ana da matriz', 'Bia de Sorocaba']);
+  m.run("_confOnde = 'matriz'");
+  assert.deepEqual(nomes(), ['Ana da matriz']);
+  m.run("_confOnde = 'F1'");
+  assert.deepEqual(nomes(), ['Zé da filial']);
+  html = m.run('pageConferenciaPonto()');
+  assert.match(html, /Zé da filial/);
+  assert.doesNotMatch(html, /Ana da matriz|Bia de Sorocaba/);
+  // filial desativada: quem era dela conta como matriz
+  m.run("_filiais.find((f) => f.id === 'F2').ativa = false; _confOnde = 'matriz'");
+  assert.deepEqual(nomes(), ['Ana da matriz', 'Bia de Sorocaba']);
+  // empresa sem filiais: nem mostra o filtro
+  m.run('_filiais = []');
+  assert.doesNotMatch(m.run('pageConferenciaPonto()'), /id="conf_onde"/);
+});
+
+test('conferência: está no Mais opções do tablet (para o RH e para o responsável da filial)', () => {
+  for (const papel of ['colaborador', 'rh']) {
+    const m = comConferencia({ papel, perfil: papel === 'rh' ? 'rh1' : 'resp' });
+    const ids = plano(m.run('opcoesGestaoTablet().map((o) => o.id)'));
+    assert.ok(ids.includes('conferencia'), papel);
+    assert.match(m.run("paginaGestaoTablet('conferencia')"), /Conferência de Ponto/);
+  }
+});
+
+test('conferência no servidor: responsável só recebe as batidas da filial dele; de 1000 em 1000', () => {
+  const a = acao('conferencia');
+  assert.match(a, /const esc = await escopoPonto\(\);\s*if \(!esc\) return jsonResponse/);
+  assert.doesNotMatch(a, /perfil\.papel !== 'owner' && perfil\.papel !== 'rh'/, 'não barra mais o responsável');
+  assert.match(a, /const registros = todos\.filter\(\(r\) => podeCuidarDe\(esc, r\.perfil_id\)\);/);
+  assert.match(a, /\.range\(de, de \+ 999\)/);
+  assert.ok(a.indexOf('podeCuidarDe(esc') < a.indexOf('createSignedUrl'), 'filtra antes de gerar o link das fotos');
 });

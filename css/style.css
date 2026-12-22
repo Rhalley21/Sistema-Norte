@@ -3600,3 +3600,24 @@ td.col-acoes {
   font-size: 12.5px;
   color: var(--ink);
 }
+.grid4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+@media (max-width: 900px) {
+  .grid4 {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 560px) {
+  .grid4 {
+    grid-template-columns: 1fr;
+  }
+}
+/* prova de vida no tablet (v0.144.0) */
+.tab-instrucao-vivo {
+  font-size: 18px;
+  color: var(--ink);
+  margin: 4px 0 10px;
+}

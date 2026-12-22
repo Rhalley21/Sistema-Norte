@@ -483,6 +483,16 @@ serve(async (req: Request) => {
     // Cliente do projeto PRINCIPAL, autenticado com o mesmo token de quem
     // chamou (o supabase-js do front-end já reenvia o Authorization da
     // sessão atual automaticamente em toda chamada a functions.invoke).
+    // v0.144.0: o tablet chama "ping" a cada poucos minutos para a função não "dormir" (acordar custa 1–2 segundos
+    // na próxima batida). Responde na hora, sem tocar no banco.
+    {
+      const espiar = await req
+        .clone()
+        .json()
+        .catch(() => ({}));
+      if (espiar && espiar.action === 'ping') return jsonResponse({ ok: true });
+    }
+
     const authHeader = req.headers.get('Authorization') || '';
     const principal = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!, {
       global: { headers: { Authorization: authHeader } },
@@ -541,10 +551,25 @@ serve(async (req: Request) => {
     // Administrador/RH: a empresa toda. Responsável de filial: só as pessoas da filial dele. Outros: nada.
     type Escopo = { tudo: boolean; filialId: string | null; membros: Set<string> };
     let _escopo: Escopo | null | undefined;
+    // v0.144.0: lê só a lista de pessoas do documento da empresa (antes vinha o documento inteiro, com tudo do
+    // sistema, a cada batida). Uma vez por pedido.
+    // deno-lint-ignore no-explicit-any
+    let _colabsDoc: Promise<any[]> | null = null;
+    // deno-lint-ignore no-explicit-any
+    function colaboradoresDaEmpresa(): Promise<any[]> {
+      if (!_colabsDoc)
+        _colabsDoc = principalAdmin
+          .from('dados_sistema')
+          .select('colaboradores:payload->colaboradores')
+          .eq('empresa_id', perfil.empresa_id)
+          .maybeSingle()
+          // deno-lint-ignore no-explicit-any
+          .then(({ data }: { data: any }) => (Array.isArray(data?.colaboradores) ? data.colaboradores : []));
+      return _colabsDoc;
+    }
     async function membrosDaFilial(filialId: string): Promise<Set<string>> {
-      const { data: doc } = await principalAdmin.from('dados_sistema').select('payload').eq('empresa_id', perfil.empresa_id).maybeSingle();
       // deno-lint-ignore no-explicit-any
-      const colabs: any[] = doc?.payload?.colaboradores || [];
+      const colabs: any[] = await colaboradoresDaEmpresa();
       return new Set(colabs.filter((c) => c && c.filialId === filialId && c.perfilId && !c.inativo).map((c) => String(c.perfilId)));
     }
     async function escopoPonto(): Promise<Escopo | null> {
@@ -563,9 +588,8 @@ serve(async (req: Request) => {
     }
     // De qual filial ATIVA a pessoa é (null = matriz). Sem a tabela de filiais (SQL 52), todo mundo é da matriz.
     async function filialAtivaDaPessoa(perfilId: string): Promise<string | null> {
-      const { data: doc } = await principalAdmin.from('dados_sistema').select('payload').eq('empresa_id', perfil.empresa_id).maybeSingle();
       // deno-lint-ignore no-explicit-any
-      const colab = ((doc?.payload?.colaboradores || []) as any[]).find((c) => c && String(c.perfilId) === perfilId && !c.inativo);
+      const colab = ((await colaboradoresDaEmpresa()) as any[]).find((c) => c && String(c.perfilId) === perfilId && !c.inativo);
       const id = colab && typeof colab.filialId === 'string' ? colab.filialId : null;
       if (!id) return null;
       const { data, error } = await principalAdmin.from('filiais').select('id').eq('id', id).eq('empresa_id', perfil.empresa_id).eq('ativa', true).maybeSingle();
@@ -874,17 +898,24 @@ serve(async (req: Request) => {
     }
 
     if (action === 'tablet_bater') {
-      const esc = await escopoPonto();
+      // v0.144.0: o que não depende um do outro é buscado ao mesmo tempo (antes, uma consulta esperava a outra)
+      const [esc, pessoa] = await Promise.all([escopoPonto(), pessoaDaEmpresa(body.perfilId)]);
       if (!esc) return jsonResponse({ error: 'O tablet de ponto precisa estar aberto com a conta do Administrador, do RH ou do responsável da filial.' }, 403);
-      const pessoa = await pessoaDaEmpresa(body.perfilId);
       if (!pessoa) return jsonResponse({ error: 'Pessoa não encontrada nesta empresa (ou desligada).' }, 404);
       if (!podeCuidarDe(esc, pessoa.id)) return jsonResponse({ error: 'Esta pessoa não é da sua filial.' }, 403);
+      // já começa a buscar o rosto cadastrado e as batidas de hoje enquanto confere o resto
+      const pCadastro = ponto.from('rostos_ponto').select('descritores').eq('empresa_id', perfil.empresa_id).eq('perfil_id', pessoa.id).maybeSingle();
+      const pHoje = ponto
+        .from('registros_ponto')
+        .select('tipo, registrado_em')
+        .eq('perfil_id', pessoa.id)
+        .gte('registrado_em', localParaUtc(diaLocal(new Date().toISOString()), 0, 0).toISOString())
+        .order('registrado_em', { ascending: true });
       // v0.142.4: cada tablet só bate o ponto das pessoas dele: a matriz, só quem não é de filial; a filial, só a filial.
       // (Só confere quando o tablet diz de onde é: tablets com a versão antiga do site continuam funcionando.)
       if ('filialId' in body) {
-        const doTablet = await filialDoPedido(esc);
+        const [doTablet, daPessoa] = await Promise.all([filialDoPedido(esc), filialAtivaDaPessoa(pessoa.id)]);
         if (doTablet === 'invalida') return jsonResponse({ error: 'Filial não encontrada.' }, 404);
-        const daPessoa = await filialAtivaDaPessoa(pessoa.id);
         if (!mesmaFilialDoTablet(doTablet, daPessoa))
           return jsonResponse(
             { error: daPessoa ? 'Esta pessoa é de uma filial: ela bate o ponto no tablet da filial.' : 'Esta pessoa é da matriz: ela bate o ponto no tablet da matriz.', codigo: 'outro_tablet' },
@@ -907,12 +938,7 @@ serve(async (req: Request) => {
       const foto = body.fotoBase64 ? lerImagemBase64(body.fotoBase64) : null;
       if (!foto && !confirmadoRh) return jsonResponse({ error: 'A foto da batida não chegou. Tente de novo.', codigo: 'foto_faltando' }, 400);
 
-      const { data: cadastro, error: erroCad } = await ponto
-        .from('rostos_ponto')
-        .select('descritores')
-        .eq('empresa_id', perfil.empresa_id)
-        .eq('perfil_id', pessoa.id)
-        .maybeSingle();
+      const { data: cadastro, error: erroCad } = await pCadastro;
       if (erroCad) return jsonResponse({ error: 'O banco de ponto ainda não tem a tabela de rostos: rode o 07-rosto-tablet.sql do banco de ponto.', codigo: 'falta_sql_ponto_07' }, 500);
       const guardados = ((cadastro?.descritores as unknown[]) || []).filter(descritorValido) as number[][];
       const distancia = guardados.length && descritorValido(vivo) ? menorDistancia(vivo, guardados) : null;
@@ -926,13 +952,7 @@ serve(async (req: Request) => {
       const marcacao = typeof body.marcacao === 'string' && body.marcacao in MARCACOES_TABLET ? body.marcacao : null;
       let tipo: string;
       if (marcacao) {
-        const hoje = diaLocal(new Date().toISOString());
-        const { data: deHoje } = await ponto
-          .from('registros_ponto')
-          .select('tipo, registrado_em')
-          .eq('perfil_id', pessoa.id)
-          .gte('registrado_em', localParaUtc(hoje, 0, 0).toISOString())
-          .order('registrado_em', { ascending: true });
+        const { data: deHoje } = await pHoje;
         tipo = MARCACOES_TABLET[marcacao];
         const esperado = tipoEsperadoHoje((deHoje || []).length);
         if (!confirmadoRh && tipo !== esperado) {
@@ -1256,21 +1276,30 @@ serve(async (req: Request) => {
 
     // ---- Conferência: batidas do período com nome e a FOTO (só RH/owner) ----
     if (action === 'conferencia') {
-      if (perfil.papel !== 'owner' && perfil.papel !== 'rh') {
-        return jsonResponse({ error: 'Só RH ou Administrador podem conferir as fotos do ponto.' }, 403);
-      }
+      // v0.143.5: o responsável da filial também confere, só as batidas das pessoas da filial dele
+      const esc = await escopoPonto();
+      if (!esc) return jsonResponse({ error: 'Só RH, Administrador ou o responsável da filial podem conferir as fotos do ponto.' }, 403);
       const inicio = body.inicioISO;
       const fim = body.fimISO;
       if (!inicio || !fim) return jsonResponse({ error: 'inicioISO e fimISO são obrigatórios.' }, 400);
 
-      const { data: registros, error } = await ponto
-        .from('registros_ponto')
-        .select('id, perfil_id, tipo, registrado_em, validado_qr, selfie_path')
-        .eq('empresa_id', perfil.empresa_id)
-        .gte('registrado_em', inicio)
-        .lt('registrado_em', fim)
-        .order('registrado_em', { ascending: false });
-      if (error) return jsonResponse({ error: error.message }, 500);
+      // de 1000 em 1000 (o banco devolve no máximo 1000 por vez)
+      // deno-lint-ignore no-explicit-any
+      const todos: any[] = [];
+      for (let de = 0; ; de += 1000) {
+        const { data: pagina, error } = await ponto
+          .from('registros_ponto')
+          .select('*') // * em vez da lista: origem, rosto_status e sem_internet dependem dos SQL 07/08 do banco de ponto
+          .eq('empresa_id', perfil.empresa_id)
+          .gte('registrado_em', inicio)
+          .lt('registrado_em', fim)
+          .order('registrado_em', { ascending: false })
+          .range(de, de + 999);
+        if (error) return jsonResponse({ error: error.message }, 500);
+        todos.push(...(pagina || []));
+        if (!pagina || pagina.length < 1000 || todos.length >= 20000) break;
+      }
+      const registros = todos.filter((r) => podeCuidarDe(esc, r.perfil_id));
 
       const idsUnicos = [...new Set((registros || []).map((r) => r.perfil_id))];
       const { data: perfis } = await principalAdmin.from('perfis').select('id, nome').in('id', idsUnicos);
@@ -1294,6 +1323,10 @@ serve(async (req: Request) => {
             tipo: r.tipo,
             registrado_em: r.registrado_em,
             validado_qr: r.validado_qr,
+            origem: r.origem || null,
+            rostoStatus: r.rosto_status || null,
+            conferencia: r.conferencia_rosto || null,
+            semInternet: r.sem_internet === true,
             selfieUrl,
           };
         })

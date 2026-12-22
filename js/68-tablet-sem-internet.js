@@ -314,11 +314,25 @@ function quandoInternetVoltar() {
 function quandoInternetCair() {
   if (modoTabletAtivo()) render();
 }
+// v0.144.0: mantém a função do ponto "acordada" enquanto o tablet está ligado. Parada por alguns minutos, a primeira
+// batida espera 1–2 segundos a função acordar; um "ping" a cada 4 minutos evita isso (não toca no banco).
+const PING_TABLET_MS = 4 * 60000;
+let _ultimoPingTablet = 0;
+function manterFuncaoAcordada() {
+  if (_tabletSemInternet || !modoTabletAtivo()) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (Date.now() - _ultimoPingTablet < PING_TABLET_MS - 5000) return;
+  _ultimoPingTablet = Date.now();
+  sb.functions.invoke('ponto', { body: { action: 'ping' } }).catch(() => {});
+}
 if (typeof window !== 'undefined' && window.addEventListener) {
   window.addEventListener('online', quandoInternetVoltar);
   window.addEventListener('offline', quandoInternetCair);
   setInterval(() => {
-    if (typeof modoTabletAtivo === 'function' && modoTabletAtivo()) enviarFilaTablet();
+    if (typeof modoTabletAtivo === 'function' && modoTabletAtivo()) {
+      enviarFilaTablet();
+      manterFuncaoAcordada();
+    }
   }, FILA_ENVIO_INTERVALO_MS);
 }
 
@@ -348,7 +362,8 @@ function prepararTabletParaSemInternet() {
   } catch (e) {
     /* sem service worker: só não abre sem internet */
   }
-  if (typeof garantirFaceApi === 'function') garantirFaceApi().catch(() => {}); // já deixa o rosto pronto
+  if (typeof garantirFaceApi === 'function') garantirFaceApi().catch(() => {}); // já deixa o rosto pronto (e aquecido)
+  manterFuncaoAcordada();
 }
 let _pedidoInstalar = null;
 let _comoInstalarAberto = false;

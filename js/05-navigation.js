@@ -28,6 +28,7 @@ const STEPS_BASE = [
     group: 'Pessoas',
     papeis: ['owner', 'rh'],
     apenasSePontoHabilitado: true,
+    tambemResponsavelFilial: true, // v0.143.5: o responsável da filial confere as batidas da filial dele
   }, // RH/Admin conferem as batidas com as fotos
   {
     id: 'folgas_ponto',

@@ -1,0 +1,242 @@
+// =========================================================================
+// v0.144.0 — Tablet: foto não passa (prova de vida), batida mais rápida, e batida pelo celular marcada
+// =========================================================================
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const { criarContextoBase } = require('./helpers/carregar-arquivos.js');
+
+const raiz = path.join(__dirname, '..');
+const ler = (f) => fs.readFileSync(path.join(raiz, f), 'utf8');
+const plano = (x) => JSON.parse(JSON.stringify(x));
+const SERVIDOR = ler('supabase/functions/ponto/index.ts');
+const acao = (nome) => {
+  const i = SERVIDOR.indexOf(`if (action === '${nome}') {`);
+  return SERVIDOR.slice(i, SERVIDOR.indexOf('\n    if (action === ', i + 10));
+};
+
+function montar({ papel = 'owner', perfil = 'dono' } = {}) {
+  const ctx = criarContextoBase({});
+  vm.runInContext(
+    `var empresaIdAtual = 'e'; var meuPerfilId = '${perfil}'; var meuPapelReal = '${papel}'; var pontoHabilitado = true; var somentePonto = false;`,
+    ctx
+  );
+  for (const f of [
+    'js/02-core-helpers.js',
+    'js/63-tablet-ponto.js',
+    'js/67-filiais.js',
+    'js/32-page-conferencia-ponto.js',
+  ])
+    vm.runInContext(ler(f), ctx, { filename: f });
+  const reg = { chamadas: [], toasts: [], confirmar: true };
+  Object.assign(ctx, {
+    showToast: (m) => reg.toasts.push(m),
+    render: () => {},
+    confirm: () => reg.confirmar,
+    registrarAuditoria: () => {},
+    renderSecaoAprovacaoJustificativas: () => '',
+    renderSecaoSubstituto: () => '',
+    renderSecaoCompetencias: () => '',
+    renderRostoPendentes: () => '',
+    renderCardEspelhoPonto: () => '',
+    dataLocalISO: (d) => d.toISOString().slice(0, 10),
+  });
+  ctx.sb = { functions: { invoke: async (_n, { body }) => (reg.chamadas.push(plano(body)), { data: {} }) } };
+  return {
+    ctx,
+    reg,
+    run: (c) => vm.runInContext(c, ctx),
+    runA: (c) => vm.runInContext(`(async () => { ${c} })()`, ctx),
+  };
+}
+
+// Um "rosto" de 128 números: a mesma pessoa varia pouco; outra pessoa, muito.
+const rosto = (base, ruido = 0) =>
+  Array.from({ length: 128 }, (_, i) => Math.sin(i * base) * 0.1 + ruido * Math.cos(i));
+const ANA = rosto(1.1);
+const ANA_VIRADA = rosto(1.1, 0.01);
+const BRUNO = rosto(2.7);
+// 68 pontos com o nariz (30) numa posição entre os olhos (36 e 45): 0,5 = de frente
+const pontos = (razao) => {
+  const p = Array.from({ length: 68 }, () => ({ x: 0, y: 0 }));
+  p[36] = { x: 100, y: 100 };
+  p[45] = { x: 200, y: 100 };
+  p[30] = { x: 100 + razao * 100, y: 150 };
+  return p;
+};
+
+test('prova de vida: o giro do rosto é medido pelo nariz entre os olhos', () => {
+  const m = montar();
+  assert.equal(m.run(`razaoGiroRosto(${JSON.stringify(pontos(0.5))})`), 0.5);
+  assert.equal(m.run(`razaoGiroRosto(${JSON.stringify(pontos(0.7))})`), 0.7);
+  assert.equal(m.run('razaoGiroRosto(null)'), null);
+  assert.equal(m.run('razaoGiroRosto([])'), null);
+});
+
+test('prova de vida: rosto de frente + rosto virado da mesma pessoa = manda (com a foto de frente)', () => {
+  const m = montar();
+  const passo = (estado, lido) => plano(m.run(`passoProvaDeVida(${JSON.stringify(estado)}, ${JSON.stringify(lido)})`));
+  let p = passo(null, { descritor: ANA, foto: 'FRENTE', razao: 0.52 });
+  assert.equal(p.enviar, undefined);
+  assert.match(p.msg, /vire o rosto devagar/);
+  p = passo(p.estado, { descritor: ANA, foto: 'QUASE', razao: 0.58 }); // virou pouco: ainda não
+  assert.equal(p.enviar, undefined);
+  p = passo(p.estado, { descritor: ANA_VIRADA, foto: 'VIRADA', razao: 0.68 });
+  assert.equal(p.enviar.foto, 'FRENTE', 'vai a foto de frente');
+  assert.deepEqual(p.enviar.descritor, ANA);
+  assert.deepEqual(p.estado, { frontal: null, virado: null }, 'recomeça depois de mandar');
+  // também ao contrário (virou primeiro, depois olhou de frente), e virando para o outro lado
+  p = passo(null, { descritor: ANA_VIRADA, foto: 'V', razao: 0.3 });
+  assert.match(p.msg, /olhe de frente/);
+  p = passo(p.estado, { descritor: ANA, foto: 'F', razao: 0.49 });
+  assert.equal(p.enviar.foto, 'F');
+});
+
+test('prova de vida: uma FOTO (sempre de frente, por mais que se gire o papel) nunca é mandada', () => {
+  const m = montar();
+  let estado = null;
+  for (const razao of [0.5, 0.52, 0.48, 0.55, 0.45, 0.51, 0.53, 0.47, 0.5, 0.56, 0.44]) {
+    const p = plano(
+      m.run(`passoProvaDeVida(${JSON.stringify(estado)}, ${JSON.stringify({ descritor: ANA, foto: 'FOTO', razao })})`)
+    );
+    assert.equal(p.enviar, undefined, `razão ${razao}`);
+    estado = p.estado;
+  }
+});
+
+test('prova de vida: foto de uma pessoa + rosto virado de OUTRA não passa (e recomeça)', () => {
+  const m = montar();
+  let p = plano(
+    m.run(`passoProvaDeVida(null, ${JSON.stringify({ descritor: ANA, foto: 'FOTO DA ANA', razao: 0.5 })})`)
+  );
+  p = plano(
+    m.run(
+      `passoProvaDeVida(${JSON.stringify(p.estado)}, ${JSON.stringify({ descritor: BRUNO, foto: 'BRUNO', razao: 0.75 })})`
+    )
+  );
+  assert.equal(p.enviar, undefined);
+  assert.deepEqual(p.estado, { frontal: null, virado: null });
+  assert.match(p.msg, /Só uma pessoa/);
+  // avisos da câmera passam direto
+  const a = plano(m.run(`passoProvaDeVida(null, { aviso: 'Chegue um pouco mais perto.' })`));
+  assert.equal(a.msg, 'Chegue um pouco mais perto.');
+});
+
+test('prova de vida: o tablet usa o passo em cada leitura; a leitura devolve o giro; a tela explica', () => {
+  const t = ler('js/63-tablet-ponto.js');
+  assert.match(
+    t,
+    /const passo = passoProvaDeVida\(_tab\.vivo, lido\);\s*_tab\.vivo = passo\.estado;\s*if \(passo\.enviar\) await enviarBatidaTablet\(passo\.enviar\);/
+  );
+  assert.doesNotMatch(t, /else await enviarBatidaTablet\(lido\);/, 'não manda mais a primeira leitura direto');
+  assert.match(t, /const razao = razaoGiroRosto\(rostos\[0\]\.landmarks && rostos\[0\]\.landmarks\.positions\);/);
+  assert.match(t, /_tab\.vivo = null; \/\/ prova de vida/);
+  const m = montar();
+  m.run("_tab.pessoa = { perfilId: 'p', nome: 'Ana' }; _tab.marcacao = 'entrada'; _tab.tela = 'camera';");
+  assert.match(m.run('renderTelaTablet()'), /vire o rosto devagar para o lado/);
+  m.run("_tab.tela = 'falhou'; _tab.falha = 'nao_leu';");
+  assert.match(m.run('renderTelaTablet()'), /foto não vale/);
+});
+
+test('mais rápido: aquece o reconhecimento logo que carrega; mantém a função acordada', () => {
+  const t = ler('js/63-tablet-ponto.js');
+  assert.match(t, /await aquecerFaceApi\(fa\);\s*return fa;/);
+  const a = t.slice(t.indexOf('async function aquecerFaceApi'));
+  for (const f of ['detectAllFaces', 'detectFaceLandmarks', 'computeFaceDescriptor'])
+    assert.ok(a.slice(0, 700).includes(f), f);
+  const s = ler('js/68-tablet-sem-internet.js');
+  assert.match(s, /const PING_TABLET_MS = 4 \* 60000;/);
+  assert.match(s, /sb\.functions\.invoke\('ponto', \{ body: \{ action: 'ping' \} \}\)/);
+  assert.match(s, /enviarFilaTablet\(\);\s*manterFuncaoAcordada\(\);/);
+});
+
+test('mais rápido (servidor): ping sem banco; lê só a lista de pessoas; consultas ao mesmo tempo', () => {
+  const iPing = SERVIDOR.indexOf("espiar.action === 'ping'");
+  assert.ok(
+    iPing > 0 && iPing < SERVIDOR.indexOf('principal.auth.getUser()'),
+    'o ping responde antes do login e do banco'
+  );
+  const colabs = SERVIDOR.slice(
+    SERVIDOR.indexOf('function colaboradoresDaEmpresa'),
+    SERVIDOR.indexOf('async function membrosDaFilial')
+  );
+  assert.match(colabs, /\.from\('dados_sistema'\)\s*\.select\('colaboradores:payload->colaboradores'\)/);
+  const membros = SERVIDOR.slice(
+    SERVIDOR.indexOf('async function membrosDaFilial'),
+    SERVIDOR.indexOf('async function escopoPonto')
+  );
+  const daPessoa = SERVIDOR.slice(
+    SERVIDOR.indexOf('async function filialAtivaDaPessoa'),
+    SERVIDOR.indexOf('const podeCuidarDe')
+  );
+  for (const f of [membros, daPessoa]) {
+    assert.doesNotMatch(f, /select\('payload'\)/, 'não lê mais o documento inteiro');
+    assert.match(f, /colaboradoresDaEmpresa\(\)/);
+  }
+  const t = acao('tablet_bater');
+  assert.match(t, /await Promise\.all\(\[escopoPonto\(\), pessoaDaEmpresa\(body\.perfilId\)\]\)/);
+  assert.match(t, /await Promise\.all\(\[filialDoPedido\(esc\), filialAtivaDaPessoa\(pessoa\.id\)\]\)/);
+  // o rosto e as batidas de hoje começam a ser buscados logo depois de conferir a pessoa (antes do PIN, da filial...)
+  const iPessoa = t.indexOf('if (!podeCuidarDe(esc, pessoa.id))');
+  assert.ok(
+    iPessoa > 0 &&
+      iPessoa < t.indexOf('const pCadastro') &&
+      t.indexOf('const pCadastro') < t.indexOf("'filialId' in body")
+  );
+  assert.ok(t.indexOf('const pHoje') < t.indexOf("'filialId' in body"));
+  assert.match(t, /await pCadastro;/);
+  assert.match(t, /await pHoje;/);
+  // a conferência do escopo continua antes de qualquer coisa ser usada
+  assert.ok(t.indexOf('if (!esc)') < t.indexOf('const pCadastro'));
+  // a batida sem internet continua com a consulta dela
+  const off = SERVIDOR.slice(
+    SERVIDOR.indexOf('async function baterSemInternet'),
+    SERVIDOR.indexOf("    if (action === 'tablet_bater')")
+  );
+  assert.match(off, /from\('rostos_ponto'\)/);
+  assert.doesNotMatch(off, /pCadastro/);
+});
+
+test('conferência: mostra de onde veio cada batida; a do celular fica em destaque', () => {
+  const m = montar({ papel: 'rh' });
+  const como = (r) => m.run(`confComoFoiConferida(${JSON.stringify(r)})`);
+  assert.match(como({ origem: 'web', rostoStatus: null }), /Celular · rosto não conferido/);
+  assert.match(como({ origem: 'tablet', rostoStatus: 'conferido' }), /Tablet · rosto conferido/);
+  assert.match(como({ origem: 'tablet', conferencia: 'aprovada' }), /Tablet · confirmada/);
+  assert.match(como({ origem: 'tablet', conferencia: 'pendente', semInternet: true }), /a conferir[\s\S]*sem internet/);
+  assert.match(como({ origem: 'tablet', conferencia: 'recusada' }), /recusada/);
+  const c = acao('conferencia');
+  assert.match(c, /origem: r\.origem \|\| null,/);
+  assert.match(c, /rostoStatus: r\.rosto_status \|\| null,/);
+  assert.match(c, /\.select\('\*'\)/);
+});
+
+test('conferência: com o celular liberado, o RH vê o aviso e liga "só no tablet" num clique (mantendo o resto)', async () => {
+  const m = montar({ papel: 'rh' });
+  vm.runInContext(ler('js/22-page-configuracoes.js'), m.ctx, { filename: 'js/22-page-configuracoes.js' });
+  m.run(
+    '_confJaCarregou = true; _segurancaPontoCarregada = true; _segurancaPontoUI = { exigeQr: true, exigeSelfie: true, soTablet: false };'
+  );
+  assert.match(m.run('pageConferenciaPonto()'), /Hoje também dá para bater o ponto pelo celular[\s\S]*Ligar agora/);
+  m.reg.confirmar = false;
+  await m.runA('await ligarSoTabletPelaConferencia()');
+  assert.equal(m.reg.chamadas.length, 0, 'sem confirmar não muda');
+  m.reg.confirmar = true;
+  await m.runA('await ligarSoTabletPelaConferencia()');
+  assert.deepEqual(m.reg.chamadas.at(-1), {
+    action: 'seguranca_salvar',
+    exigeQr: true,
+    exigeSelfie: true,
+    soTablet: true,
+  });
+  assert.doesNotMatch(m.run('pageConferenciaPonto()'), /Hoje também dá para bater/);
+  // responsável da filial não vê o aviso (não é ele quem decide)
+  const r = montar({ papel: 'colaborador', perfil: 'resp' });
+  vm.runInContext(ler('js/22-page-configuracoes.js'), r.ctx);
+  r.run(
+    "_filiais = [{ id: 'F1', nome: 'Filial', responsavel_perfil_id: 'resp', ativa: true }]; _confJaCarregou = true; _segurancaPontoCarregada = true;"
+  );
+  assert.doesNotMatch(r.run('pageConferenciaPonto()'), /Hoje também dá para bater/);
+});

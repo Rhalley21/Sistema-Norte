@@ -5,6 +5,22 @@ de Desenho de Cargo, que é por cargo/empresa — ver RN024).
 
 
 
+## v0.144.0 — Tablet: foto não passa e batida mais rápida
+
+- **Prova de vida no tablet:** a pessoa olha de frente e depois vira o rosto devagar para o lado. Uma foto (impressa ou na tela de outro celular) não vira — o nariz continua no meio dos olhos —, então não passa. O rosto de frente e o virado têm de ser da mesma pessoa. Quem não conseguir em 25 segundos vai para a tela de falha, com a opção de o RH confirmar com o PIN.
+- **Batida mais rápida:**
+  - o reconhecimento de rosto é "aquecido" logo que o tablet abre (a primeira leitura num aparelho levava segundos a mais; agora isso acontece antes de alguém bater);
+  - o tablet "acorda" a função do ponto a cada 4 minutos (parada, ela levava 1–2 segundos para responder);
+  - no servidor, cada batida lia o documento inteiro da empresa (com tudo do sistema) só para saber a filial da pessoa; agora lê só a lista de pessoas, e as consultas que não dependem uma da outra são feitas ao mesmo tempo.
+- **Batida pelo celular:** a tela Ponto do celular só tira uma selfie, sem comparar com o rosto cadastrado. A Conferência agora mostra de onde veio cada batida ("Celular · rosto não conferido", "Tablet · rosto conferido", "a conferir", "confirmada") e, se "Bater ponto só no tablet" estiver desligado, avisa o Administrador/RH com o botão **Ligar agora**.
+
+## v0.143.5 — Conferência de ponto nas filiais
+
+- O **responsável da filial** passa a ter a **Conferência de ponto** no menu, só com as batidas das pessoas da filial dele (o servidor devolve só essas): fotos, pendências de rosto e as justificativas da filial. Fechar o mês e "Meu substituto" continuam só com Administrador/RH.
+- **Administrador/RH**: filtro **Onde** na Conferência — Matriz e filiais, Só a matriz, ou uma filial.
+- **Conferência de ponto** também no **Mais opções** do tablet (para o RH e para o responsável da filial).
+- A busca das batidas na Conferência vem de 1000 em 1000 (antes, períodos com mais de 1000 batidas ficavam cortados).
+
 ## v0.143.4 — Para quem não tem a opção de instalar
 
 - Embaixo do passo a passo de instalar aparece "Seu aparelho não tem essa opção?", com a saída que existe em qualquer aparelho: salvar nos Favoritos (no iPhone pelo Compartilhar, no Android pela estrela, no computador com Ctrl+D). O sistema funciona igual pelo navegador e o login fica salvo.

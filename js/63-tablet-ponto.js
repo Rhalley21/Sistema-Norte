@@ -26,6 +26,13 @@ const marcacaoTablet = (id) => MARCACOES_TABLET.find((m) => m.id === id) || null
 const TABLET_TENTATIVAS = 3;
 const TABLET_ESPERA_ROSTO_MS = 25000;
 const FACE_API_BASE = 'vendor/face-api';
+// ---- Prova de vida (v0.144.0): uma foto (impressa ou na tela de outro celular) não passa ----
+// A pessoa olha de frente e depois vira o rosto um pouco para o lado. Num rosto de verdade, o nariz sai do meio dos
+// olhos quando a cabeça gira; numa foto, por mais que se gire o papel ou o celular, o nariz continua no meio.
+// Medida: onde o nariz está entre os cantos de fora dos olhos (0,5 = de frente).
+const VIVO_FRONTAL = 0.08; // até 0,08 do meio: de frente
+const VIVO_VIROU = 0.14; // passou de 0,14: virou o rosto
+const VIVO_MESMA_PESSOA = 0.6; // o rosto de frente e o virado têm de ser da mesma pessoa (distância até 0,6)
 const TERMO_ROSTO = [
   'Autorizo a empresa a usar a imagem do meu rosto para registrar o meu ponto neste tablet.',
   'Fica guardado um código numérico do meu rosto (que não permite montar a foto de volta), uma foto de referência e a foto de cada batida, só para conferir que fui eu quem bateu o ponto.',
@@ -210,6 +217,7 @@ function opcoesGestaoTablet() {
   const rh = ['owner', 'rh'].includes(meuPapelReal);
   return [
     { id: 'rostos', rotulo: 'Cadastrar rostos', frase: 'Rosto de cada pessoa, com o termo' },
+    { id: 'conferencia', rotulo: 'Conferência de ponto', frase: 'Batidas com foto e pendências' },
     { id: 'justificativas', rotulo: 'Justificativas', frase: 'Médico, falta, atraso, esqueceu de bater' },
     { id: 'em_rota', rotulo: 'Motoristas em rota', frase: 'Quem está viajando' },
     { id: 'espelho', rotulo: 'Espelho de ponto', frase: 'Imprimir o mês' },
@@ -244,6 +252,7 @@ function abrirOpcaoGestaoTablet(id) {
   render();
 }
 function paginaGestaoTablet(id) {
+  if (id === 'conferencia' && typeof pageConferenciaPonto === 'function') return pageConferenciaPonto();
   if (id === 'justificativas') return pageJustificativasRh();
   if (id === 'em_rota') return pageEmRota();
   if (id === 'espelho') return pageEspelhoPonto();
@@ -335,6 +344,7 @@ function garantirFaceApi() {
         fa.nets.faceLandmark68Net.loadFromUri(modelos),
         fa.nets.faceRecognitionNet.loadFromUri(modelos),
       ]);
+      await aquecerFaceApi(fa);
       return fa;
     })().catch((e) => {
       _faceApiPronta = null;
@@ -342,6 +352,20 @@ function garantirFaceApi() {
     });
   }
   return _faceApiPronta;
+}
+// v0.144.0: a primeira leitura de rosto num aparelho é lenta (a placa de vídeo prepara os cálculos na primeira vez).
+// Faz essa primeira vez com uma imagem em branco assim que a biblioteca carrega, antes de alguém bater o ponto.
+async function aquecerFaceApi(fa) {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 160;
+    c.height = 160;
+    await fa.detectAllFaces(c, new fa.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }));
+    await fa.detectFaceLandmarks(c);
+    await fa.computeFaceDescriptor(c);
+  } catch (e) {
+    console.warn('Tablet: aquecimento do reconhecimento', e);
+  }
 }
 let _tabStream = null;
 let _tabLaco = null;
@@ -373,6 +397,40 @@ function fotoDoVideo(video) {
   canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL('image/jpeg', 0.8);
 }
+// Giro do rosto pelos 68 pontos: 30 = ponta do nariz, 36 e 45 = cantos de fora dos olhos. 0,5 = de frente.
+function razaoGiroRosto(pontos) {
+  const nariz = pontos && pontos[30];
+  const a = pontos && pontos[36];
+  const b = pontos && pontos[45];
+  if (!nariz || !a || !b) return null;
+  const largura = b.x - a.x;
+  if (!largura) return null;
+  return (nariz.x - a.x) / largura;
+}
+function distanciaRostos(a, b) {
+  if (!a || !b || a.length !== b.length) return Infinity;
+  let soma = 0;
+  for (let i = 0; i < a.length; i++) soma += (a[i] - b[i]) ** 2;
+  return Math.sqrt(soma);
+}
+// Um passo da prova de vida, a cada leitura da câmera. Guarda o rosto de frente (é ele que vai para o servidor, com a
+// foto) e espera o rosto virado (ou o contrário). Só manda quando tem os dois e eles são da mesma pessoa.
+function passoProvaDeVida(estado, lido) {
+  const e = { frontal: (estado && estado.frontal) || null, virado: (estado && estado.virado) || null };
+  if (!lido || lido.aviso) return { estado: e, msg: (lido && lido.aviso) || 'Olhe para a câmera.' };
+  if (typeof lido.razao !== 'number') return { estado: e, msg: 'Olhe para a câmera.' };
+  const desvio = Math.abs(lido.razao - 0.5);
+  if (desvio <= VIVO_FRONTAL && !e.frontal) e.frontal = { descritor: lido.descritor, foto: lido.foto };
+  else if (desvio >= VIVO_VIROU && !e.virado) e.virado = { descritor: lido.descritor };
+  if (e.frontal && e.virado) {
+    if (distanciaRostos(e.frontal.descritor, e.virado.descritor) > VIVO_MESMA_PESSOA)
+      return { estado: { frontal: null, virado: null }, msg: 'Só uma pessoa na frente da câmera. Olhe de frente.' };
+    return { estado: { frontal: null, virado: null }, enviar: e.frontal };
+  }
+  if (!e.frontal) return { estado: e, msg: 'Agora olhe de frente para a câmera.' };
+  return { estado: e, msg: 'Agora vire o rosto devagar para o lado.' };
+}
+
 // Lê o rosto do vídeo agora. Devolve { descritor, foto } ou { aviso } (nenhum rosto, mais de um, longe demais).
 async function lerRostoTablet(video) {
   const fa = await garantirFaceApi();
@@ -384,7 +442,8 @@ async function lerRostoTablet(video) {
   if (rostos.length > 1) return { aviso: 'Só uma pessoa na frente da câmera, por favor.' };
   const caixa = rostos[0].detection.box;
   if (caixa.width < (video.videoWidth || 640) * 0.2) return { aviso: 'Chegue um pouco mais perto.' };
-  return { descritor: Array.from(rostos[0].descriptor), foto: fotoDoVideo(video) };
+  const razao = razaoGiroRosto(rostos[0].landmarks && rostos[0].landmarks.positions);
+  return { descritor: Array.from(rostos[0].descriptor), foto: fotoDoVideo(video), razao };
 }
 function mensagemCameraTablet(msg) {
   _tab.msg = msg;
@@ -418,6 +477,7 @@ function escolherMarcacaoTablet(id) {
   _tab.tela = 'camera';
   _tab.tentativas = 0;
   _tab.ultimaFoto = null;
+  _tab.vivo = null; // prova de vida: rosto de frente + rosto virado
   _tab.msg = 'Preparando a câmera…';
   render();
   setTimeout(iniciarLeituraTablet, 60);
@@ -434,7 +494,7 @@ async function iniciarLeituraTablet() {
     return render();
   }
   if (!video) return;
-  mensagemCameraTablet('Olhe para a câmera.');
+  mensagemCameraTablet('Olhe de frente para a câmera.');
   _tabLimite = setTimeout(() => {
     if (_tab.tela === 'camera') irParaFalhaTablet('nao_leu');
   }, TABLET_ESPERA_ROSTO_MS);
@@ -443,8 +503,10 @@ async function iniciarLeituraTablet() {
     _tab.ocupado = true;
     try {
       const lido = await lerRostoTablet(video);
-      if (lido.aviso) mensagemCameraTablet(lido.aviso);
-      else await enviarBatidaTablet(lido);
+      const passo = passoProvaDeVida(_tab.vivo, lido);
+      _tab.vivo = passo.estado;
+      if (passo.enviar) await enviarBatidaTablet(passo.enviar);
+      else mensagemCameraTablet(passo.msg);
     } catch (e) {
       console.error('Tablet: leitura do rosto', e);
     } finally {
@@ -728,6 +790,7 @@ function renderTelaTablet() {
       <div class="tab-camera">
         <h2>${escaparHtml(t.pessoa?.nome || '')}</h2>
         ${!cadastro && marcacaoTablet(t.marcacao) ? `<div class="tab-marcacao-escolhida">${escaparHtml(marcacaoTablet(t.marcacao).rotulo)}</div>` : ''}
+        ${!cadastro ? '<div class="tab-instrucao-vivo">Olhe de frente e depois <b>vire o rosto devagar para o lado</b>.</div>' : ''}
         ${cadastro ? `<div class="small-muted">Cadastro do rosto · <span id="tab-passos">${t.amostras.length} de ${PASSOS_CADASTRO.length}</span></div>` : ''}
         <div class="tab-video-moldura"><video id="tab-video" playsinline muted autoplay></video><div class="tab-oval" aria-hidden="true"></div></div>
         <div id="tab-msg" class="tab-msg" role="status" aria-live="polite">${escaparHtml(t.msg)}</div>
@@ -800,7 +863,10 @@ function renderTelaTablet() {
         'Rosto não cadastrado',
         `${t.pessoa?.nome || 'Esta pessoa'} ainda não tem o rosto cadastrado. A batida NÃO foi registrada.`,
       ],
-      nao_leu: ['Não consegui ler o rosto', 'A câmera não conseguiu ver o rosto. A batida NÃO foi registrada.'],
+      nao_leu: [
+        'Não consegui confirmar o rosto',
+        'Olhe de frente e depois vire o rosto devagar para o lado (foto não vale). A batida NÃO foi registrada.',
+      ],
       fora_de_ordem: [
         'Marcação fora da ordem',
         `${t.ultimaHoje ? `A última batida de hoje foi ${t.ultimaHoje.tipo === 'entrada' ? 'uma entrada' : 'uma saída'}, às ${horaCurtaTablet(t.ultimaHoje.registradoEm)}. ` : 'Ainda não tem batida hoje. '}Agora a próxima é ${t.esperado === 'entrada' ? 'uma ENTRADA (Entrada ou Volta do almoço)' : 'uma SAÍDA (Saída para o almoço ou Saída)'}. A batida NÃO foi registrada.`,

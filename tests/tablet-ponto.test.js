@@ -114,14 +114,12 @@ test('servidor: o tablet, os rostos e a conferência exigem Administrador, RH ou
     /if \(perfil\.papel === 'owner' \|\| perfil\.papel === 'rh'\) return \(_escopo = \{ tudo: true/
   );
   assert.match(SERVIDOR, /\.eq\('responsavel_perfil_id', perfil\.id\)\s*\.eq\('ativa', true\)/);
-  for (const a of [
-    'tablet_bater',
-    'rosto_cadastrar',
-    'rosto_lista',
-    'rosto_apagar',
-    'rosto_pendentes',
-    'rosto_decidir',
-  ])
+  // tablet_bater (v0.144.0): busca o escopo e a pessoa ao mesmo tempo, e confere o escopo antes de tudo
+  assert.match(
+    acao('tablet_bater'),
+    /const \[esc, pessoa\] = await Promise\.all\(\[escopoPonto\(\), pessoaDaEmpresa\(body\.perfilId\)\]\);\s*if \(!esc\) return jsonResponse\(/
+  );
+  for (const a of ['rosto_cadastrar', 'rosto_lista', 'rosto_apagar', 'rosto_pendentes', 'rosto_decidir'])
     assert.match(acao(a), /const esc = await escopoPonto\(\);\s*if \(!esc\) return jsonResponse\(/, a);
   assert.ok(!/ehGestorPonto/.test(SERVIDOR));
 });
@@ -132,7 +130,7 @@ test('servidor: a pessoa tem de ser da MESMA empresa e estar ativa; o rosto é c
     /if \(!data \|\| data\.empresa_id !== perfil\.empresa_id \|\| data\.desativado\) return null;/
   );
   const t = acao('tablet_bater');
-  assert.match(t, /const pessoa = await pessoaDaEmpresa\(body\.perfilId\);\s*if \(!pessoa\)/);
+  assert.match(t, /pessoaDaEmpresa\(body\.perfilId\)\]\);\s*if \(!esc\)[^\n]*\n\s*if \(!pessoa\)/);
   assert.match(
     t,
     /\.from\('rostos_ponto'\)\s*\.select\('descritores'\)\s*\.eq\('empresa_id', perfil\.empresa_id\)\s*\.eq\('perfil_id', pessoa\.id\)/
@@ -487,7 +485,7 @@ test('RH confirma com o PIN da empresa: o PIN vai junto e o servidor confere; PI
   m.run(
     "_tab.pessoa = { perfilId: 'p-joao', nome: 'João' }; _tab.ultimaFoto = 'data:image/jpeg;base64,FOTO'; _tab.tela = 'falhou'; _tab.falha = 'nao_leu';"
   );
-  assert.match(m.run('renderTelaTablet()'), /Não consegui ler o rosto/);
+  assert.match(m.run('renderTelaTablet()'), /Não consegui confirmar o rosto/);
   m.run(
     "pedirPinTablet('confirmar'); digitarPinTablet(9); digitarPinTablet(9); digitarPinTablet(9); digitarPinTablet(9);"
   );
@@ -721,7 +719,7 @@ test('servidor: as 4 opções viram entrada/saída e a ordem de hoje decide a pr
   const t = acao('tablet_bater');
   assert.match(
     t,
-    /\.gte\('registrado_em', localParaUtc\(hoje, 0, 0\)\.toISOString\(\)\)/,
+    /\.gte\('registrado_em', localParaUtc\(diaLocal\(new Date\(\)\.toISOString\(\)\), 0, 0\)\.toISOString\(\)\)/,
     'conta só as batidas de hoje'
   );
   assert.match(t, /if \(!confirmadoRh && tipo !== esperado\) \{/, 'fora da ordem só com o RH');
@@ -950,7 +948,7 @@ test('Mais opções: o responsável de filial não vê "Filiais"', () => {
   vm.runInContext(ler('js/67-filiais.js'), m.ctx);
   m.run("_filiais = [{ id: 'F1', nome: 'Filial', responsavel_perfil_id: 'dono', ativa: true }];");
   const ids = plano(m.run('opcoesGestaoTablet().map((o) => o.id)'));
-  assert.deepEqual(ids, ['rostos', 'justificativas', 'em_rota', 'espelho']);
+  assert.deepEqual(ids, ['rostos', 'conferencia', 'justificativas', 'em_rota', 'espelho']);
   m.run("_gestaoAte = Date.now() + 60000; abrirOpcaoGestaoTablet('filiais')");
   assert.notEqual(m.run('_tab.pagina'), 'filiais');
 });
