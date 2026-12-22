@@ -160,7 +160,7 @@ async function enviarJustificativa() {
   });
   _justifEnviando = false;
   if (error || data?.error) {
-    showToast((data && data.error) || 'Não foi possível enviar. Tente novamente.');
+    showToast((await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível enviar. Tente novamente.');
     render();
     return;
   }
@@ -264,7 +264,7 @@ async function fecharCompetencia() {
     body: { action: 'competencia_fechar', competencia: `${_competMesEscolhido}-01` },
   });
   if (error || data?.error) {
-    showToast((data && data.error) || 'Não foi possível fechar a competência.');
+    showToast((await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível fechar a competência.');
     return;
   }
   showToast('Competência fechada. Justificativas para esse período ficam bloqueadas até reabertura.');
@@ -278,7 +278,7 @@ async function reabrirCompetencia(competencia) {
     body: { action: 'competencia_reabrir', competencia, motivo },
   });
   if (error || data?.error) {
-    showToast((data && data.error) || 'Não foi possível reabrir.');
+    showToast((await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível reabrir.');
     return;
   }
   showToast('Competência reaberta.');
@@ -340,7 +340,7 @@ async function salvarSubstituto() {
     body: { action: 'substituto_definir', substitutoPerfilId: _substitutoSelecionado || null },
   });
   if (error || data?.error) {
-    showToast((data && data.error) || 'Não foi possível salvar.');
+    showToast((await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível salvar.');
     return;
   }
   showToast(_substitutoSelecionado ? 'Substituto definido.' : 'Substituto removido.');
@@ -391,7 +391,7 @@ async function decidirJustificativa(id, aprovar) {
     body: { action: 'justificativa_decidir', justificativaId: id, aprovar, motivoDecisao },
   });
   if (error || data?.error) {
-    showToast((data && data.error) || 'Não foi possível decidir.');
+    showToast((await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível decidir.');
     return;
   }
   showToast(aprovar ? 'Justificativa aprovada.' : 'Justificativa rejeitada.');

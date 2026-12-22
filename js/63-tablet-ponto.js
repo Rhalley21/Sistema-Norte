@@ -24,14 +24,21 @@ const MARCACOES_TABLET = [
 ];
 const marcacaoTablet = (id) => MARCACOES_TABLET.find((m) => m.id === id) || null;
 const TABLET_TENTATIVAS = 3;
-const TABLET_ESPERA_ROSTO_MS = 25000;
+const TABLET_ESPERA_ROSTO_MS = 40000; // v0.144.3: 25 s era pouco para quem está aprendendo a se posicionar
 const FACE_API_BASE = 'vendor/face-api';
 // ---- Prova de vida (v0.144.0): uma foto (impressa ou na tela de outro celular) não passa ----
 // A pessoa olha de frente e depois vira o rosto um pouco para o lado. Num rosto de verdade, o nariz sai do meio dos
 // olhos quando a cabeça gira; numa foto, por mais que se gire o papel ou o celular, o nariz continua no meio.
 // Medida: onde o nariz está entre os cantos de fora dos olhos (0,5 = de frente).
-const VIVO_FRONTAL = 0.08; // até 0,08 do meio: de frente
-const VIVO_VIROU = 0.14; // passou de 0,14: virou o rosto
+// v0.144.3: um pouco mais fácil (de frente até 0,09; virou a partir de 0,12). Uma foto treme no máximo ~0,06, então
+// continua sem passar.
+const VIVO_FRONTAL = 0.09;
+const VIVO_VIROU = 0.12;
+// v0.144.4: sem exigência de enquadramento (perto, longe, no meio): basta o tablet achar o rosto. E se a pessoa não
+// conseguir, toca em "Tirar foto" (v0.144.5: o botão aparece logo que a câmera abre): a foto é tirada como estiver e a batida entra
+// como "a conferir", para o RH olhar a foto. A foto continua obrigatória; ninguém fica sem bater o ponto.
+const TABLET_BOTAO_FOTO_MS = 0; // v0.144.5: sem espera
+const LUZ_MINIMA = 55; // brilho médio da imagem (0 a 255) abaixo disso: escuro demais
 const VIVO_MESMA_PESSOA = 0.6; // o rosto de frente e o virado têm de ser da mesma pessoa (distância até 0,6)
 const TERMO_ROSTO = [
   'Autorizo a empresa a usar a imagem do meu rosto para registrar o meu ponto neste tablet.',
@@ -93,16 +100,21 @@ async function carregarPinStatusTablet() {
   render();
 }
 async function pinConfereNoServidor(pin) {
-  const { data } = await sb.functions.invoke('ponto', {
+  const resp = await sb.functions.invoke('ponto', {
     body: { action: 'tablet_pin_conferir', pin, filialId: filialDoTabletAtual() },
   });
+  const error = resp.error;
+  // v0.144.5: PIN errado chega como erro HTTP (data = null): o motivo e o código vêm no corpo do erro
+  const data = resp.data || (error ? await corpoDoErroPonto(error) : null);
   if (data && data.ok) return { ok: true };
   // Tablet ativado antes do PIN da empresa (v0.138/0.139): enquanto o Administrador não cria o PIN da empresa (ou o
   // SQL 51 não rodou), vale o PIN antigo guardado neste aparelho, para ninguém ficar preso no modo tablet.
   const cfg = tabletConfig();
   if (data && ['sem_pin', 'falta_sql_51'].includes(data.codigo) && cfg && cfg.pinHash)
     return (await hashPinLegadoTablet(pin)) === cfg.pinHash ? { ok: true } : { erro: 'PIN errado.' };
-  return { erro: (data && data.error) || 'Não foi possível conferir o PIN. Confira a internet.' };
+  return {
+    erro: (data && data.error) || 'Não foi possível conferir o PIN. Confira a internet.',
+  };
 }
 async function hashPinLegadoTablet(pin) {
   const dig = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${empresaIdAtual}:${pin}`));
@@ -114,8 +126,9 @@ async function hashPinLegadoTablet(pin) {
 async function definirPinTablet(pin, pin2, filialId = filialDoTabletAtual()) {
   if (!/^\d{4,8}$/.test(pin)) return { erro: 'O PIN precisa ter de 4 a 8 números.' };
   if (pin !== pin2) return { erro: 'Os dois PINs não são iguais.' };
-  const { data } = await sb.functions.invoke('ponto', { body: { action: 'tablet_pin_definir', pin, filialId } });
-  if (!data || !data.ok) return { erro: (data && data.error) || 'Não foi possível salvar o PIN.' };
+  const { data, error } = await sb.functions.invoke('ponto', { body: { action: 'tablet_pin_definir', pin, filialId } });
+  if (!data || !data.ok)
+    return { erro: (await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível salvar o PIN.' };
   registrarAuditoria('ponto.tablet_pin_definido', { filialId: filialId || null });
   if ((filialId || null) === filialDoTabletAtual())
     _tabPinStatus = { temPin: true, definidoEm: new Date().toISOString() };
@@ -373,6 +386,7 @@ let _tabStreamP = null; // a câmera está ligando (promessa)
 let _tabDesligar = null;
 let _tabLaco = null;
 let _tabLimite = null;
+let _tabBotaoFoto = null; // v0.144.4: mostra "Tirar a foto assim" depois de alguns segundos
 // v0.144.1: ligar a câmera leva 1–2 segundos em muitos tablets. Agora ela começa a ligar quando a pessoa toca no
 // nome (enquanto escolhe a marcação) e fica pronta por 2 minutos depois de cada batida (fila na troca de turno).
 // Nada é lido nem guardado nesse tempo: a leitura do rosto só acontece na tela da câmera.
@@ -410,6 +424,7 @@ async function ligarCameraTablet() {
 function pararCameraTablet() {
   clearInterval(_tabLaco);
   clearTimeout(_tabLimite);
+  clearTimeout(_tabBotaoFoto);
   _tabLaco = null;
   _tabLimite = null;
   if (_tabStream || _tabStreamP) {
@@ -463,12 +478,19 @@ function passoProvaDeVida(estado, lido) {
   if (!lido || lido.aviso) return { estado: e, msg: (lido && lido.aviso) || 'Olhe para a câmera.' };
   if (typeof lido.razao !== 'number') return { estado: e, msg: 'Olhe para a câmera.' };
   const desvio = Math.abs(lido.razao - 0.5);
-  if (desvio <= VIVO_FRONTAL && !e.frontal) e.frontal = { descritor: lido.descritor, foto: lido.foto };
+  // v0.144.3: de frente, guarda a melhor leitura (a mais nítida) enquanto a pessoa ainda não virou o rosto
+  if (desvio <= VIVO_FRONTAL && !e.virado && (!e.frontal || (lido.nota || 0) > (e.frontal.nota || 0)))
+    e.frontal = { descritor: lido.descritor, foto: lido.foto, nota: lido.nota || 0 };
+  else if (desvio <= VIVO_FRONTAL && !e.frontal)
+    e.frontal = { descritor: lido.descritor, foto: lido.foto, nota: lido.nota || 0 };
   else if (desvio >= VIVO_VIROU && !e.virado) e.virado = { descritor: lido.descritor };
   if (e.frontal && e.virado) {
     if (distanciaRostos(e.frontal.descritor, e.virado.descritor) > VIVO_MESMA_PESSOA)
       return { estado: { frontal: null, virado: null }, msg: 'Só uma pessoa na frente da câmera. Olhe de frente.' };
-    return { estado: { frontal: null, virado: null }, enviar: e.frontal };
+    return {
+      estado: { frontal: null, virado: null },
+      enviar: { descritor: e.frontal.descritor, foto: e.frontal.foto },
+    };
   }
   if (!e.frontal) return { estado: e, msg: 'Agora olhe de frente para a câmera.' };
   return { estado: e, msg: 'Agora vire o rosto devagar para o lado.' };
@@ -478,20 +500,58 @@ function passoProvaDeVida(estado, lido) {
 async function lerRostoTablet(video) {
   const fa = await garantirFaceApi();
   const rostos = await fa
-    .detectAllFaces(video, new fa.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }))
+    .detectAllFaces(video, new fa.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.4 }))
     .withFaceLandmarks()
     .withFaceDescriptors();
-  if (!rostos.length) return { aviso: 'Olhe para a câmera.' };
+  if (!rostos.length)
+    return { aviso: brilhoDoVideo(video) < LUZ_MINIMA ? AVISO_ESCURO : 'Coloque o rosto dentro do círculo.' };
   if (rostos.length > 1) return { aviso: 'Só uma pessoa na frente da câmera, por favor.' };
-  const caixa = rostos[0].detection.box;
-  if (caixa.width < (video.videoWidth || 640) * 0.2) return { aviso: 'Chegue um pouco mais perto.' };
   const razao = razaoGiroRosto(rostos[0].landmarks && rostos[0].landmarks.positions);
-  return { descritor: Array.from(rostos[0].descriptor), foto: fotoDoVideo(video), razao };
+  return {
+    descritor: Array.from(rostos[0].descriptor),
+    foto: fotoDoVideo(video),
+    razao,
+    nota: rostos[0].detection.score || 0,
+  };
+}
+const AVISO_ESCURO = 'Está escuro: fique de frente para a luz.';
+// Brilho médio da imagem (0 a 255), numa cópia bem pequena: rápido.
+let _tabCanvasLuz = null;
+function brilhoDoVideo(video) {
+  try {
+    if (!_tabCanvasLuz) _tabCanvasLuz = document.createElement('canvas');
+    _tabCanvasLuz.width = 32;
+    _tabCanvasLuz.height = 24;
+    const g = _tabCanvasLuz.getContext('2d', { willReadFrequently: true });
+    g.drawImage(video, 0, 0, 32, 24);
+    const d = g.getImageData(0, 0, 32, 24).data;
+    let soma = 0;
+    for (let i = 0; i < d.length; i += 4) soma += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    return soma / (d.length / 4);
+  } catch (e) {
+    return 255; // sem como medir: não acusa escuro
+  }
 }
 function mensagemCameraTablet(msg) {
   _tab.msg = msg;
+  if (typeof document === 'undefined') return;
   const alvo = document.getElementById('tab-msg');
   if (alvo) alvo.textContent = msg;
+  // v0.144.3: o círculo fica verde quando o rosto está bem posicionado, e os passos marcam o que já foi feito
+  const oval = document.getElementById('tab-oval');
+  if (oval) oval.className = 'tab-oval ' + classeDoCirculo(msg);
+  const v = _tab.vivo || {};
+  const p1 = document.getElementById('tab-passo-frente');
+  const p2 = document.getElementById('tab-passo-virar');
+  if (p1) p1.className = 'tab-passo' + (v.frontal || v.virado ? ' feito' : ' agora');
+  if (p2) p2.className = 'tab-passo' + (v.virado ? ' feito' : v.frontal ? ' agora' : '');
+  const seta = document.getElementById('tab-seta-virar');
+  if (seta) seta.hidden = !(v.frontal && !v.virado);
+}
+function classeDoCirculo(msg) {
+  if (/vire o rosto|Conferindo|olhe de frente/i.test(msg || '')) return 'tab-oval-ok';
+  if (/perto|Afaste|meio do círculo|dentro do círculo|escuro|Só uma pessoa/i.test(msg || '')) return 'tab-oval-ajuste';
+  return '';
 }
 function erroCameraTablet(e) {
   const nome = String((e && (e.name || e.message)) || e);
@@ -522,6 +582,8 @@ function escolherMarcacaoTablet(id) {
   _tab.tentativas = 0;
   _tab.ultimaFoto = null;
   _tab.vivo = null; // prova de vida: rosto de frente + rosto virado
+  _tab.botaoFoto = false;
+  _tab.ultimoDescritor = null;
   _tab.msg = 'Preparando a câmera…';
   render();
   setTimeout(iniciarLeituraTablet, 60);
@@ -547,6 +609,7 @@ async function iniciarLeituraTablet() {
     _tab.ocupado = true;
     try {
       const lido = await lerRostoTablet(video);
+      if (lido && lido.descritor) _tab.ultimoDescritor = lido.descritor; // para "Tirar a foto assim"
       const passo = passoProvaDeVida(_tab.vivo, lido);
       _tab.vivo = passo.estado;
       if (passo.enviar) await enviarBatidaTablet(passo.enviar);
@@ -557,10 +620,57 @@ async function iniciarLeituraTablet() {
       _tab.ocupado = false;
     }
   };
+  _tabBotaoFoto = setTimeout(mostrarBotaoFotoAssim, TABLET_BOTAO_FOTO_MS);
   _tabLaco = setInterval(lerAgora, 450);
   lerAgora(); // a primeira leitura já, sem esperar o primeiro intervalo
 }
-async function enviarBatidaTablet({ descritor, foto }) {
+function mostrarBotaoFotoAssim() {
+  if (_tab.tela !== 'camera' || typeof document === 'undefined') return;
+  _tab.botaoFoto = true;
+  const b = document.getElementById('tab-btn-foto');
+  if (b) b.hidden = false;
+}
+// v0.144.4: a pessoa não conseguiu (enquadrar, virar o rosto, ou o rosto não conferiu): tira a foto como estiver e
+// registra a batida "a conferir". O RH vê a foto em "Fotos do ponto a conferir" e aprova ou recusa.
+async function baterComFotoAssim() {
+  if (!_tab.pessoa || _tab.enviandoFotoAssim) return;
+  let foto = _tab.ultimaFoto || null;
+  const video = typeof document !== 'undefined' ? document.getElementById('tab-video') : null;
+  try {
+    if (_tab.tela === 'camera' && video && video.videoWidth) foto = fotoDoVideo(video);
+  } catch (e) {
+    /* fica com a última foto */
+  }
+  if (!foto) {
+    if (_tab.tela === 'camera') return mensagemCameraTablet('Espere a câmera abrir e toque de novo em Tirar foto.');
+    _tab.tela = 'lista';
+    _tab.msg = 'A câmera não mandou a foto. Tente de novo.';
+    return render();
+  }
+  const descritor = (_tab.vivo && _tab.vivo.frontal && _tab.vivo.frontal.descritor) || _tab.ultimoDescritor || null;
+  _tab.enviandoFotoAssim = true;
+  clearInterval(_tabLaco);
+  clearTimeout(_tabLimite);
+  clearTimeout(_tabBotaoFoto);
+  try {
+    await enviarBatidaTablet({ descritor, foto, assim: true });
+  } finally {
+    _tab.enviandoFotoAssim = false;
+  }
+}
+// v0.144.5: o corpo da resposta de erro da função ponto ({ error, codigo }), venha em data ou no erro HTTP.
+async function corpoDoErroPonto(error) {
+  try {
+    if (error && error.context && typeof error.context.json === 'function') {
+      const corpo = await error.context.json();
+      if (corpo && typeof corpo === 'object') return corpo;
+    }
+  } catch (e) {
+    /* sem corpo legível */
+  }
+  return {};
+}
+async function enviarBatidaTablet({ descritor, foto, assim = false }) {
   _tab.ultimaFoto = foto;
   // v0.143.0: sem internet, o rosto já foi lido aqui no tablet; a batida fica guardada e vai quando a internet voltar
   if (typeof semInternetAgora === 'function' && semInternetAgora())
@@ -574,15 +684,19 @@ async function enviarBatidaTablet({ descritor, foto }) {
       marcacao: _tab.marcacao,
       descritor,
       fotoBase64: foto,
+      ...(assim ? { fotoAssim: true } : {}),
     },
   });
   if (error && typeof erroDeRede === 'function' && erroDeRede(error))
     return guardarBatidaSemInternet({ descritor, foto });
   if (error || data?.error) {
-    if (data?.codigo === 'sem_rosto') return mensagemCameraTablet('Olhe para a câmera.');
+    // v0.144.5: com erro HTTP (400, 403…) o supabase devolve data = null e o motivo vem no corpo do erro. Antes o
+    // tablet mostrava "Confira a internet" para qualquer recusa do servidor.
+    const corpo = data && data.error ? data : await corpoDoErroPonto(error);
+    if (corpo.codigo === 'sem_rosto' && !assim) return mensagemCameraTablet('Olhe para a câmera.');
     pararCameraTablet();
     _tab.tela = 'lista';
-    _tab.msg = (data && data.error) || 'Não foi possível registrar. Confira a internet e tente de novo.';
+    _tab.msg = corpo.error || 'Não foi possível registrar. Confira a internet e tente de novo.';
     return render();
   }
   if (!data.registrado) {
@@ -609,6 +723,7 @@ function mostrarResultadoTablet(data) {
     nome: data.nome || _tab.pessoa.nome,
     confirmadoRh: !!data.confirmadoRh,
     rotulo: (marcacaoTablet(_tab.marcacao) || {}).rotulo || (data.registro.tipo === 'entrada' ? 'Entrada' : 'Saída'),
+    aConferir: !!data.pendente,
   };
   registrarAuditoria(data.confirmadoRh ? 'ponto.tablet_batida_confirmada_rh' : 'ponto.tablet_batida', {
     perfilId: _tab.pessoa.perfilId,
@@ -657,14 +772,15 @@ async function confirmarBatidaPeloRh(pin) {
       fotoBase64: _tab.ultimaFoto || null,
     },
   });
-  if (data && /^pin_/.test(data.codigo || '')) {
+  const corpoErro = error ? await corpoDoErroPonto(error) : data || {};
+  if (/^pin_/.test(corpoErro.codigo || '')) {
     _tab.pin = ''; // PIN errado ou bloqueado: continua na tela do PIN
-    _tab.msg = data.error;
+    _tab.msg = corpoErro.error;
     return render();
   }
   if (error || data?.error || !data?.registrado) {
     _tab.tela = 'lista';
-    _tab.msg = (data && data.error) || 'Não foi possível registrar. Confira a internet e tente de novo.';
+    _tab.msg = corpoErro.error || 'Não foi possível registrar. Confira a internet e tente de novo.';
     return render();
   }
   mostrarResultadoTablet(data);
@@ -770,7 +886,7 @@ async function enviarCadastroRosto() {
   });
   if (error || data?.error) {
     _tab.tela = 'cadastro_lista';
-    _tab.msg = (data && data.error) || 'Não foi possível guardar o rosto. Tente de novo.';
+    _tab.msg = (await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível guardar o rosto. Tente de novo.';
     return render();
   }
   registrarAuditoria('ponto.rosto_cadastrado', { perfilId: _tab.pessoa.perfilId, termo: true });
@@ -788,7 +904,8 @@ async function apagarRostoTablet(perfilId) {
   )
     return;
   const { data, error } = await sb.functions.invoke('ponto', { body: { action: 'rosto_apagar', perfilId } });
-  if (error || data?.error) return showToast((data && data.error) || 'Não foi possível apagar o rosto.');
+  if (error || data?.error)
+    return showToast((await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível apagar o rosto.');
   registrarAuditoria('ponto.rosto_apagado', { perfilId });
   if (_tab.rostos) _tab.rostos.delete(perfilId);
   showToast(`Rosto de ${pessoa.nome} apagado.`);
@@ -836,11 +953,18 @@ function renderTelaTablet() {
       <div class="tab-camera">
         <h2>${escaparHtml(t.pessoa?.nome || '')}</h2>
         ${!cadastro && marcacaoTablet(t.marcacao) ? `<div class="tab-marcacao-escolhida">${escaparHtml(marcacaoTablet(t.marcacao).rotulo)}</div>` : ''}
-        ${!cadastro ? '<div class="tab-instrucao-vivo">Olhe de frente e depois <b>vire o rosto devagar para o lado</b>.</div>' : ''}
+        ${
+          !cadastro
+            ? `<div class="tab-passos-vivo" aria-hidden="true"><span id="tab-passo-frente" class="tab-passo agora"><b>1</b> Olhe para a câmera</span><span id="tab-passo-virar" class="tab-passo"><b>2</b> Vire o rosto devagar</span></div>`
+            : ''
+        }
         ${cadastro ? `<div class="small-muted">Cadastro do rosto · <span id="tab-passos">${t.amostras.length} de ${PASSOS_CADASTRO.length}</span></div>` : ''}
-        <div class="tab-video-moldura"><video id="tab-video" playsinline muted autoplay></video><div class="tab-oval" aria-hidden="true"></div></div>
+        <div class="tab-video-moldura"><video id="tab-video" playsinline muted autoplay></video><div id="tab-oval" class="tab-oval" aria-hidden="true"></div>${!cadastro ? '<div id="tab-seta-virar" class="tab-seta-virar" aria-hidden="true" hidden>⟷</div>' : ''}</div>
         <div id="tab-msg" class="tab-msg" role="status" aria-live="polite">${escaparHtml(t.msg)}</div>
-        <button class="btn btn-ghost" onclick="${cadastro ? 'abrirCadastroRostos()' : 'voltarListaTablet()'}">Cancelar</button>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center;">
+          ${!cadastro ? `<button id="tab-btn-foto" class="btn btn-primary btn-lg" onclick="baterComFotoAssim()"${t.botaoFoto || !TABLET_BOTAO_FOTO_MS ? '' : ' hidden'}>Tirar foto</button>` : ''}
+          <button class="btn btn-ghost" onclick="${cadastro ? 'abrirCadastroRostos()' : 'voltarListaTablet()'}">Cancelar</button>
+        </div>
       </div>`;
   }
   if (t.tela === 'resultado') {
@@ -852,6 +976,7 @@ function renderTelaTablet() {
         <h2>${escaparHtml(r.rotulo)}: ${r.guardada ? 'guardada' : 'registrada'} às ${hora}</h2>
         <p>${escaparHtml(r.nome)}</p>
         ${r.confirmadoRh ? '<p class="small-muted">Confirmada pelo RH.</p>' : ''}
+        ${r.aConferir ? '<p class="small-muted">Registrada com a foto. O RH vai conferir.</p>' : ''}
         ${r.guardada ? '<p class="small-muted">Sem internet agora: a batida ficou guardada no tablet e vai sozinha quando a internet voltar.</p>' : ''}
         <button class="btn btn-primary" onclick="voltarListaTablet()">Pronto</button>
       </div>`;
@@ -911,7 +1036,7 @@ function renderTelaTablet() {
       ],
       nao_leu: [
         'Não consegui confirmar o rosto',
-        'Olhe de frente e depois vire o rosto devagar para o lado (foto não vale). A batida NÃO foi registrada.',
+        'Olhe de frente e depois vire o rosto devagar para o lado (foto de foto não vale). A batida ainda NÃO foi registrada: tente de novo ou registre com esta foto para o RH conferir.',
       ],
       fora_de_ordem: [
         'Marcação fora da ordem',
@@ -931,6 +1056,7 @@ function renderTelaTablet() {
                 ? ''
                 : '<button class="btn btn-primary" onclick="tentarDeNovoTablet()">Tentar de novo</button>'
           }
+          ${t.falha !== 'fora_de_ordem' && t.ultimaFoto ? '<button class="btn btn-primary" onclick="baterComFotoAssim()">Registrar com esta foto</button>' : ''}
           <button class="btn btn-ghost" onclick="pedirPinTablet('confirmar')">RH confirmar ${t.falha === 'sem_cadastro' ? 'a batida' : 'entrada/saída'}</button>
           <button class="btn btn-ghost" onclick="voltarListaTablet()">Voltar</button>
         </div>
@@ -1123,6 +1249,30 @@ async function carregarRostoPendentes() {
   _rostoPendentes = (data && data.pendentes) || [];
   render();
 }
+// v0.144.5: com o botão "Tirar foto", muitas batidas chegam para conferir com o rosto que já bate com o cadastro.
+// Aprova todas essas de uma vez (uma de cada vez no servidor); as outras continuam para olhar uma a uma.
+async function aprovarPendentesComRostoConferido() {
+  const lista = (_rostoPendentes || []).filter((p) => p.rostoStatus === 'conferido');
+  if (!lista.length) return;
+  if (!confirm(`Aprovar ${lista.length} batidas em que o rosto confere com o cadastro?`)) return;
+  let certas = 0;
+  for (const p of lista) {
+    const { data, error } = await sb.functions.invoke('ponto', {
+      body: { action: 'rosto_decidir', registroId: p.id, decisao: 'aprovar' },
+    });
+    if (error || data?.error) continue;
+    certas++;
+    _rostoPendentes = _rostoPendentes.filter((x) => x.id !== p.id);
+    registrarAuditoria('ponto.tablet_batida_aprovada', { registroId: p.id, perfilId: p.perfilId, emLote: true });
+  }
+  showToast(
+    certas === lista.length
+      ? `${certas} batidas aprovadas.`
+      : `${certas} de ${lista.length} aprovadas. Tente de novo as que ficaram.`,
+    certas === lista.length ? 'success' : 'error'
+  );
+  render();
+}
 async function decidirBatidaTablet(registroId, decisao) {
   const p = (_rostoPendentes || []).find((x) => x.id === registroId);
   if (!p) return;
@@ -1134,7 +1284,8 @@ async function decidirBatidaTablet(registroId, decisao) {
   const { data, error } = await sb.functions.invoke('ponto', {
     body: { action: 'rosto_decidir', registroId, decisao },
   });
-  if (error || data?.error) return showToast((data && data.error) || 'Não foi possível salvar a decisão.');
+  if (error || data?.error)
+    return showToast((await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível salvar a decisão.');
   registrarAuditoria(decisao === 'aprovar' ? 'ponto.tablet_batida_aprovada' : 'ponto.tablet_batida_recusada', {
     registroId,
     perfilId: p.perfilId,
@@ -1157,11 +1308,16 @@ function renderRostoPendentes() {
     <div class="card">
       <h3>Batidas do tablet para conferir <small>${_rostoPendentes.length} esperando</small></h3>
       <p class="small-muted">O rosto não foi confirmado, a pessoa ainda não tem rosto cadastrado, ou a batida foi feita sem internet e precisa de conferência. Compare as fotos e decida.</p>
+      ${
+        _rostoPendentes.filter((p) => p.rostoStatus === 'conferido').length > 1
+          ? `<div style="margin-bottom:10px;"><button class="btn btn-primary btn-sm" onclick="aprovarPendentesComRostoConferido()">Aprovar as ${_rostoPendentes.filter((p) => p.rostoStatus === 'conferido').length} em que o rosto confere com o cadastro</button></div>`
+          : ''
+      }
       <div class="tab-pendentes">${_rostoPendentes
         .map(
           (p) => `<div class="tab-pendente">
             <div><b>${escaparHtml(p.nome)}</b> · ${p.tipo === 'entrada' ? 'Entrada' : 'Saída'} · ${escaparHtml(new Date(p.registradoEm).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }))}
-              <div class="small-muted">${p.semInternet ? (p.rostoStatus === 'conferido' ? 'Feita sem internet: rosto confirmado, mas a hora ou a ordem precisa da sua conferência' : `Feita sem internet: ${p.rostoStatus === 'sem_cadastro' ? 'sem rosto cadastrado' : 'rosto não confirmado'}`) : p.rostoStatus === 'sem_cadastro' ? 'Sem rosto cadastrado' : 'Rosto não confirmado'}</div></div>
+              <div class="small-muted">${p.semInternet ? (p.rostoStatus === 'conferido' ? 'Feita sem internet: rosto confirmado, mas a hora ou a ordem precisa da sua conferência' : `Feita sem internet: ${p.rostoStatus === 'sem_cadastro' ? 'sem rosto cadastrado' : 'rosto não confirmado'}`) : p.rostoStatus === 'sem_cadastro' ? 'Sem rosto cadastrado' : p.rostoStatus === 'conferido' ? 'Foto tirada sem virar o rosto: o rosto parece o mesmo, confira a foto' : 'Rosto não confirmado: confira a foto'}</div></div>
             <div class="tab-fotos">${foto(p.fotoUrl, 'Na batida')}${foto(p.referenciaUrl, 'Cadastro')}</div>
             <div style="display:flex;gap:8px;"><button class="btn btn-primary btn-sm" onclick="decidirBatidaTablet('${p.id}', 'aprovar')">Aprovar</button>
               <button class="btn btn-ghost btn-sm" onclick="decidirBatidaTablet('${p.id}', 'recusar')">Recusar</button></div>

@@ -135,13 +135,16 @@ test('servidor: a pessoa tem de ser da MESMA empresa e estar ativa; o rosto é c
     t,
     /\.from\('rostos_ponto'\)\s*\.select\('descritores'\)\s*\.eq\('empresa_id', perfil\.empresa_id\)\s*\.eq\('perfil_id', pessoa\.id\)/
   );
-  assert.match(t, /const decisao = decidirRosto\(guardados\.length > 0, distancia, confirmadoRh\);/);
+  assert.match(
+    t,
+    /const decisao = fotoAssim\s*\?\s*decidirFotoAssim\(guardados\.length > 0, distancia\)\s*:\s*decidirRosto\(guardados\.length > 0, distancia, confirmadoRh\);/
+  );
   assert.match(t, /const confirmadoRh = body\.confirmadoRh === true;/);
-  assert.match(t, /if \(!confirmadoRh && !descritorValido\(vivo\)\)/);
+  assert.match(t, /if \(!confirmadoRh && !fotoAssim && !descritorValido\(vivo\)\)/);
   assert.match(t, /return jsonResponse\(\{ registrado: false, motivo: decisao\.motivo \}\);/);
   assert.match(t, /conferido_por: confirmadoRh \? perfil\.id : null,/);
   assert.match(t, /perfil_id: pessoa\.id,/);
-  assert.match(t, /conferencia_rosto: confirmadoRh \? 'aprovada' : null,/);
+  assert.match(t, /conferencia_rosto: confirmadoRh \? 'aprovada' : fotoAssim \? 'pendente' : null,/);
   assert.match(t, /registrado_por: perfil\.id,/);
   assert.ok(
     !/descritores/.test(t.slice(t.indexOf('return jsonResponse({ registrado: true'))),

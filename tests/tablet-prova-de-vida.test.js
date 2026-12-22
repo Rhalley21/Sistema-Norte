@@ -135,7 +135,7 @@ test('prova de vida: o tablet usa o passo em cada leitura; a leitura devolve o g
   assert.match(t, /_tab\.vivo = null; \/\/ prova de vida/);
   const m = montar();
   m.run("_tab.pessoa = { perfilId: 'p', nome: 'Ana' }; _tab.marcacao = 'entrada'; _tab.tela = 'camera';");
-  assert.match(m.run('renderTelaTablet()'), /vire o rosto devagar para o lado/);
+  assert.match(m.run('renderTelaTablet()'), /Vire o rosto devagar/);
   m.run("_tab.tela = 'falhou'; _tab.falha = 'nao_leu';");
   assert.match(m.run('renderTelaTablet()'), /foto não vale/);
 });
@@ -317,4 +317,129 @@ test('câmera: desliga na hora ao sair do modo tablet e quando a tela sai da fre
     /_tabLaco = setInterval\(lerAgora, 450\);\s*lerAgora\(\);/,
     'a primeira leitura não espera o intervalo'
   );
+});
+
+test('0.144.4 sem exigência de enquadramento: basta achar o rosto (perto, longe ou de lado)', () => {
+  const t = ler('js/63-tablet-ponto.js');
+  assert.doesNotMatch(t, /avisoDeEnquadramento|Chegue um pouco mais perto|Afaste um pouco/);
+  assert.match(t, /if \(rostos\.length > 1\) return \{ aviso: 'Só uma pessoa/);
+});
+
+test('0.144.5 Tirar foto: aparece logo, manda a foto com fotoAssim e mostra que o RH confere', async () => {
+  const m = montar();
+  Object.assign(m.ctx, { clearInterval: () => {}, clearTimeout: () => {}, setTimeout: () => 0 });
+  assert.equal(m.run('TABLET_BOTAO_FOTO_MS'), 0);
+  m.run(
+    "_tab.pessoa = { perfilId: 'p1', nome: 'Ana' }; _tab.marcacao = 'entrada'; _tab.tela = 'camera'; _tab.botaoFoto = false;"
+  );
+  assert.doesNotMatch(m.run('renderTelaTablet()'), /id="tab-btn-foto"[^>]*hidden/);
+  assert.match(m.run('renderTelaTablet()'), />Tirar foto</);
+  m.run('_tab.botaoFoto = true;');
+  assert.doesNotMatch(m.run('renderTelaTablet()'), /id="tab-btn-foto"[^>]*hidden/);
+  // na tela de falha, com a foto guardada, registra com ela
+  m.ctx.sb = {
+    functions: {
+      invoke: async (_n, { body }) => (
+        m.reg.chamadas.push(plano(body)),
+        {
+          data: {
+            registrado: true,
+            pendente: true,
+            registro: { tipo: 'entrada', registrado_em: '2026-12-22T11:00:00Z' },
+            nome: 'Ana',
+          },
+        }
+      ),
+    },
+  };
+  m.run(
+    "_tab.tela = 'falhou'; _tab.falha = 'nao_leu'; _tab.ultimaFoto = 'data:image/jpeg;base64,AAA'; _tab.ultimoDescritor = null;"
+  );
+  assert.match(m.run('renderTelaTablet()'), /Registrar com esta foto/);
+  await m.runA('await baterComFotoAssim();');
+  const c = m.reg.chamadas.at(-1);
+  assert.equal(c.action, 'tablet_bater');
+  assert.equal(c.fotoAssim, true);
+  assert.equal(c.fotoBase64, 'data:image/jpeg;base64,AAA');
+  assert.equal(m.run('_tab.tela'), 'resultado');
+  assert.match(m.run('renderTelaTablet()'), /O RH vai conferir/);
+  // fora de ordem não oferece (a marcação está errada, não o rosto)
+  m.run("_tab.tela = 'falhou'; _tab.falha = 'fora_de_ordem'; _tab.esperado = 'saida';");
+  assert.doesNotMatch(m.run('renderTelaTablet()'), /Registrar com esta foto/);
+});
+
+test('0.144.4 servidor: foto assim exige a foto, entra sempre pendente para o RH e não passa sem o tablet do RH', () => {
+  const a = acao('tablet_bater');
+  assert.match(a, /const fotoAssim = body\.fotoAssim === true && !confirmadoRh;/);
+  assert.match(a, /if \(!foto && !confirmadoRh\) return jsonResponse/);
+  assert.match(a, /conferencia_rosto: confirmadoRh \? 'aprovada' : fotoAssim \? 'pendente' : null/);
+  assert.ok(a.indexOf('if (!esc)') < a.indexOf('fotoAssim'), 'só depois de conferir que o tablet é do Admin/RH/filial');
+  assert.match(SERVIDOR, /function decidirFotoAssim[\s\S]{0,200}pendente: true/);
+});
+
+test('0.144.3 prova de vida: guarda a melhor foto de frente e foto parada continua sem passar', () => {
+  const m = montar();
+  const passo = (e, l) => plano(m.run(`passoProvaDeVida(${JSON.stringify(e)}, ${JSON.stringify(l)})`));
+  let p = passo(null, { descritor: ANA, foto: 'BORRADA', razao: 0.5, nota: 0.5 });
+  p = passo(p.estado, { descritor: ANA, foto: 'NITIDA', razao: 0.51, nota: 0.9 });
+  p = passo(p.estado, { descritor: ANA, foto: 'PIOR', razao: 0.49, nota: 0.6 });
+  assert.equal(p.estado.frontal.foto, 'NITIDA');
+  p = passo(p.estado, { descritor: ANA_VIRADA, foto: 'VIRADA', razao: 0.63 }); // 0,13: já conta como virou
+  assert.equal(p.enviar.foto, 'NITIDA');
+  let e = null;
+  for (const razao of [0.5, 0.56, 0.44, 0.53, 0.47, 0.55, 0.45]) {
+    const q = passo(e, { descritor: ANA, foto: 'FOTO', razao, nota: 0.8 });
+    assert.equal(q.enviar, undefined, `foto parada com razão ${razao}`);
+    e = q.estado;
+  }
+});
+
+test('0.144.3 tela da câmera: passos 1 e 2, círculo com id e seta de virar', () => {
+  const m = montar();
+  m.run("_tab.pessoa = { perfilId: 'p', nome: 'Ana' }; _tab.marcacao = 'entrada'; _tab.tela = 'camera';");
+  const h = m.run('renderTelaTablet()');
+  assert.match(h, /id="tab-passo-frente"/);
+  assert.match(h, /id="tab-passo-virar"/);
+  assert.match(h, /id="tab-oval"/);
+  assert.match(h, /id="tab-seta-virar"/);
+  assert.equal(m.run("classeDoCirculo('Agora vire o rosto devagar para o lado.')"), 'tab-oval-ok');
+  assert.equal(m.run("classeDoCirculo('Chegue um pouco mais perto.')"), 'tab-oval-ajuste');
+  assert.equal(m.run("classeDoCirculo('Está escuro: fique de frente para a luz.')"), 'tab-oval-ajuste');
+});
+
+test('0.144.5 erro do servidor: o tablet mostra o motivo verdadeiro (não "confira a internet")', async () => {
+  const m = montar();
+  Object.assign(m.ctx, { clearInterval: () => {}, clearTimeout: () => {}, setTimeout: () => 0 });
+  const erroHttp = (corpo) => ({
+    context: { json: async () => corpo },
+    message: 'Edge Function returned a non-2xx status code',
+  });
+  m.ctx.sb = {
+    functions: { invoke: async () => ({ data: null, error: erroHttp({ error: 'Esta pessoa não é da sua filial.' }) }) },
+  };
+  m.run("_tab.pessoa = { perfilId: 'p1', nome: 'Ana' }; _tab.marcacao = 'entrada'; _tab.tela = 'camera';");
+  await m.runA("await enviarBatidaTablet({ descritor: null, foto: 'data:image/jpeg;base64,AAA' });");
+  assert.equal(m.run('_tab.msg'), 'Esta pessoa não é da sua filial.');
+  // sem_rosto (HTTP 400) continua na câmera pedindo para olhar
+  m.ctx.sb = {
+    functions: { invoke: async () => ({ data: null, error: erroHttp({ error: 'x', codigo: 'sem_rosto' }) }) },
+  };
+  m.run("_tab.tela = 'camera';");
+  await m.runA("await enviarBatidaTablet({ descritor: null, foto: 'data:image/jpeg;base64,AAA' });");
+  assert.equal(m.run('_tab.tela'), 'camera');
+  assert.equal(m.run('_tab.msg'), 'Olhe para a câmera.');
+});
+
+test('0.144.5 PIN errado (HTTP 4xx) mostra o motivo do servidor', async () => {
+  const m = montar();
+  m.ctx.sb = {
+    functions: {
+      invoke: async () => ({
+        data: null,
+        error: { context: { json: async () => ({ error: 'PIN errado. Restam 2 tentativas.', codigo: 'pin_errado' }) } },
+      }),
+    },
+  };
+  const r = await m.runA('return await pinConfereNoServidor("1234");');
+  assert.equal(r.erro, 'PIN errado. Restam 2 tentativas.');
 });

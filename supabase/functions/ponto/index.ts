@@ -262,6 +262,31 @@ function decidirRosto(temCadastro: boolean, distancia: number | null, confirmado
   if (distancia !== null && distancia <= ROSTO_LIMIAR) return { registrar: true, status: 'conferido', motivo: 'rosto_conferido' };
   return { registrar: false, status: 'nao_conferido', motivo: 'rosto_diferente' };
 }
+// v0.144.4: "Tirar a foto assim" — a pessoa não conseguiu a leitura do rosto no tablet. A foto é obrigatória e a batida
+// entra sempre como "a conferir" (pendente), para o RH olhar a foto e aprovar ou recusar. O status diz o que se sabe do
+// rosto: conferido (o rosto bateu, mas sem a prova de vida), não conferido ou sem cadastro.
+function decidirFotoAssim(temCadastro: boolean, distancia: number | null) {
+  const d = decidirRosto(temCadastro, distancia, false);
+  return { registrar: true, status: d.status, motivo: 'foto_assim', pendente: true };
+}
+// v0.144.5: o RH lança uma batida que a pessoa não conseguiu bater (ex.: o tablet falhou e ela chegou às 8h). Fica
+// marcada como "lançada pelo RH" (origem 'rh', com quem lançou), nunca muda nem apaga uma batida que já existe.
+// deno-lint-ignore no-explicit-any
+function conferirBatidaRh(b: any, agoraMs: number): { erro: string } | { dia: string; hora: number; min: number; tipo: string; motivo: string } {
+  if (!b || typeof b !== 'object') return { erro: 'Pedido inválido.' };
+  if (typeof b.dataRef !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(b.dataRef)) return { erro: 'Escolha o dia da batida.' };
+  if (typeof b.hora !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(b.hora)) return { erro: 'Escolha o horário da batida (ex.: 08:00).' };
+  const tipo = typeof b.marcacao === 'string' ? MARCACOES_TABLET[b.marcacao] : undefined;
+  if (!tipo) return { erro: 'Escolha a marcação: entrada, saída para o almoço, volta do almoço ou saída.' };
+  const motivo = typeof b.motivo === 'string' ? b.motivo.trim() : '';
+  if (motivo.length < 3) return { erro: 'Escreva o motivo (ex.: o tablet não leu o rosto).' };
+  const [hora, min] = b.hora.split(':').map(Number);
+  const quando = localParaUtc(b.dataRef, hora, min).getTime();
+  if (Number.isNaN(quando)) return { erro: 'Dia inválido.' };
+  if (quando > agoraMs + 60000) return { erro: 'Não dá para lançar uma batida no futuro.' };
+  if (quando < agoraMs - 62 * 86400000) return { erro: 'Só dá para lançar batidas dos últimos 2 meses.' };
+  return { dia: b.dataRef, hora, min, tipo, motivo: motivo.slice(0, 300) };
+}
 // As 4 opções do tablet. No banco continua "entrada"/"saida" (o resto do sistema conta assim): saída para o almoço
 // é uma saída e a volta do almoço é uma entrada.
 // O tablet (filial ou matriz = null) e a pessoa (filial ativa dela ou matriz = null) têm de ser o mesmo lugar.
@@ -933,8 +958,9 @@ serve(async (req: Request) => {
         const erroPin = await conferirPinTablet(body.pin, filialPin); // o RH confirma digitando o PIN (da empresa ou da filial)
         if (erroPin) return erroPin;
       }
+      const fotoAssim = body.fotoAssim === true && !confirmadoRh;
       const vivo = body.descritor;
-      if (!confirmadoRh && !descritorValido(vivo)) return jsonResponse({ error: 'Não encontrei um rosto na foto. Olhe para a câmera e tente de novo.', codigo: 'sem_rosto' }, 400);
+      if (!confirmadoRh && !fotoAssim && !descritorValido(vivo)) return jsonResponse({ error: 'Não encontrei um rosto na foto. Olhe para a câmera e tente de novo.', codigo: 'sem_rosto' }, 400);
       const foto = body.fotoBase64 ? lerImagemBase64(body.fotoBase64) : null;
       if (!foto && !confirmadoRh) return jsonResponse({ error: 'A foto da batida não chegou. Tente de novo.', codigo: 'foto_faltando' }, 400);
 
@@ -942,7 +968,7 @@ serve(async (req: Request) => {
       if (erroCad) return jsonResponse({ error: 'O banco de ponto ainda não tem a tabela de rostos: rode o 07-rosto-tablet.sql do banco de ponto.', codigo: 'falta_sql_ponto_07' }, 500);
       const guardados = ((cadastro?.descritores as unknown[]) || []).filter(descritorValido) as number[][];
       const distancia = guardados.length && descritorValido(vivo) ? menorDistancia(vivo, guardados) : null;
-      const decisao = decidirRosto(guardados.length > 0, distancia, confirmadoRh);
+      const decisao = fotoAssim ? decidirFotoAssim(guardados.length > 0, distancia) : decidirRosto(guardados.length > 0, distancia, confirmadoRh);
       if (!decisao.registrar) {
         return jsonResponse({ registrado: false, motivo: decisao.motivo });
       }
@@ -990,7 +1016,7 @@ serve(async (req: Request) => {
           rosto_status: decisao.status,
           rosto_distancia: distancia === null ? null : Math.round(distancia * 1000) / 1000,
           // confirmada pelo RH no tablet: já entra conferida, por quem estava logado
-          conferencia_rosto: confirmadoRh ? 'aprovada' : null,
+          conferencia_rosto: confirmadoRh ? 'aprovada' : fotoAssim ? 'pendente' : null,
           conferido_por: confirmadoRh ? perfil.id : null,
           conferido_em: confirmadoRh ? new Date().toISOString() : null,
           registrado_por: perfil.id,
@@ -998,7 +1024,54 @@ serve(async (req: Request) => {
         .select('id, tipo, registrado_em')
         .single();
       if (error) return jsonResponse({ error: 'Não foi possível registrar: confira se o 07-rosto-tablet.sql do banco de ponto foi rodado.', detalhe: error.message }, 500);
-      return jsonResponse({ registrado: true, registro: data, nome: pessoa.nome, rostoStatus: decisao.status, confirmadoRh });
+      return jsonResponse({ registrado: true, registro: data, nome: pessoa.nome, rostoStatus: decisao.status, confirmadoRh, pendente: fotoAssim });
+    }
+
+    if (action === 'batida_lancar_rh') {
+      const esc = await escopoPonto(); // Administrador/RH: qualquer pessoa; responsável de filial: só as da filial
+      if (!esc) return jsonResponse({ error: 'Só o RH, o Administrador ou o responsável da filial lançam batidas.' }, 403);
+      const c = conferirBatidaRh(body, Date.now());
+      if ('erro' in c) return jsonResponse({ error: c.erro }, 400);
+      const pessoa = await pessoaDaEmpresa(body.perfilId);
+      if (!pessoa) return jsonResponse({ error: 'Pessoa não encontrada nesta empresa (ou desligada).' }, 404);
+      if (!podeCuidarDe(esc, pessoa.id)) return jsonResponse({ error: 'Esta pessoa não é da sua filial.' }, 403);
+      const { data: fechada } = await ponto
+        .from('competencias_fechadas')
+        .select('reaberto')
+        .eq('empresa_id', perfil.empresa_id)
+        .eq('competencia', `${c.dia.slice(0, 7)}-01`)
+        .maybeSingle();
+      if (fechada && !fechada.reaberto) return jsonResponse({ error: 'Este mês já está fechado. Reabra a competência antes de lançar a batida.' }, 409);
+      const quando = localParaUtc(c.dia, c.hora, c.min);
+      // a mesma batida já existe (lançada duas vezes, ou a pessoa conseguiu bater)? Não duplica.
+      const { data: perto } = await ponto
+        .from('registros_ponto')
+        .select('id')
+        .eq('empresa_id', perfil.empresa_id)
+        .eq('perfil_id', pessoa.id)
+        .eq('tipo', c.tipo)
+        .gte('registrado_em', new Date(quando.getTime() - 5 * 60000).toISOString())
+        .lte('registrado_em', new Date(quando.getTime() + 5 * 60000).toISOString())
+        .limit(1);
+      if (perto && perto.length) return jsonResponse({ error: `${pessoa.nome} já tem uma batida de ${c.tipo === 'entrada' ? 'entrada' : 'saída'} perto desse horário.`, codigo: 'ja_existe' }, 409);
+      const { data, error } = await ponto
+        .from('registros_ponto')
+        .insert({
+          empresa_id: perfil.empresa_id,
+          perfil_id: pessoa.id,
+          tipo: c.tipo,
+          registrado_em: quando.toISOString(),
+          origem: 'rh',
+          validado_qr: false,
+          conferencia_rosto: 'aprovada',
+          registrado_por: perfil.id,
+          conferido_por: perfil.id,
+          conferido_em: new Date().toISOString(),
+        })
+        .select('id, tipo, registrado_em')
+        .single();
+      if (error) return jsonResponse({ error: error.message }, 500);
+      return jsonResponse({ registrado: true, registro: data, nome: pessoa.nome, motivo: c.motivo });
     }
 
     if (action === 'rosto_cadastrar') {

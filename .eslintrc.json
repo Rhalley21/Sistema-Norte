@@ -1340,7 +1340,20 @@
     "CAMERA_PRONTA_MS": "writable",
     "enviarFilaTabletAgora": "writable",
     "testarServidorNoModoSemInternet": "writable",
-    "_filaMotivoEspera": "writable"
+    "_filaMotivoEspera": "writable",
+    "MARCACOES_LANCAR": "writable",
+    "_lancar": "writable",
+    "novoLancamentoRh": "writable",
+    "abrirLancarBatidaRh": "writable",
+    "fecharLancarBatidaRh": "writable",
+    "pessoasParaLancar": "writable",
+    "marcarPessoaLancar": "writable",
+    "textoQtdLancar": "writable",
+    "problemaNoLancamento": "writable",
+    "salvarLancamentoRh": "writable",
+    "renderLancarBatidaRh": "writable",
+    "corpoDoErroPonto": "writable",
+    "aprovarPendentesComRostoConferido": "writable"
   },
   "rules": {
     "no-unused-vars": "off",

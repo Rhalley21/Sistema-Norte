@@ -193,7 +193,7 @@ async function salvarJustifRh() {
   });
   f.enviando = false;
   if (error || !data || data.error) {
-    showToast((data && data.error) || 'Não foi possível salvar a justificativa.');
+    showToast((await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível salvar a justificativa.');
     return render();
   }
   registrarAuditoria('ponto.justificativa_lancada_rh', {

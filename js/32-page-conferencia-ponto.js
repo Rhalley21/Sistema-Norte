@@ -64,7 +64,7 @@ async function carregarConferencia() {
   _confCarregando = false;
   if (error || data?.error) {
     console.error('Falha ao carregar conferência', error || data?.error);
-    showToast((data && data.error) || 'Não foi possível carregar a conferência.');
+    showToast((await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível carregar a conferência.');
     render();
     return;
   }
@@ -100,6 +100,8 @@ function _confLinhaHTML(r) {
 // sem comparação com o rosto cadastrado: aparece em destaque para o RH olhar a foto.
 function confComoFoiConferida(r) {
   const qr = r.validado_qr ? ' <span class="pill pill-neutral">QR</span>' : '';
+  if (r.origem === 'rh')
+    return '<span class="pill pill-neutral" title="O RH lançou esta batida com o horário certo">Lançada pelo RH</span>';
   if (r.origem === 'tablet') {
     const off = r.semInternet ? ' <span class="small-muted">(sem internet)</span>' : '';
     if (r.conferencia === 'aprovada') return `<span class="pill pill-neutral">Tablet · confirmada</span>${off}`;
@@ -124,7 +126,10 @@ async function ligarSoTabletPelaConferencia() {
   const { data, error } = await sb.functions.invoke('ponto', {
     body: { action: 'seguranca_salvar', exigeQr: !!atual.exigeQr, exigeSelfie: !!atual.exigeSelfie, soTablet: true },
   });
-  if (error || data?.error) return showToast((data && data.error) || 'Não foi possível ligar. Tente em Configurações.');
+  if (error || data?.error)
+    return showToast(
+      (await mensagemDeErroFuncao(error, data, '')) || 'Não foi possível ligar. Tente em Configurações.'
+    );
   if (typeof _segurancaPontoUI !== 'undefined') _segurancaPontoUI = { ...atual, soTablet: true };
   showToast('Pronto: o ponto agora só vale no tablet.');
   render();
@@ -195,6 +200,8 @@ function pageConferenciaPonto() {
     ${renderAvisoSoTablet()}
 
     ${typeof renderRostoPendentes === 'function' ? renderRostoPendentes() : ''}
+
+    ${typeof renderLancarBatidaRh === 'function' ? renderLancarBatidaRh() : ''}
 
     ${typeof renderCardEspelhoPonto === 'function' ? renderCardEspelhoPonto() : ''}
 
