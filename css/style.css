@@ -3759,3 +3759,19 @@ td.col-acoes {
 .lancar-erro {
   color: #b42318;
 }
+.lancar-marcar-varios {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.lancar-pulado {
+  color: #475467;
+}
+.lancar-resumo {
+  margin-bottom: 6px;
+}
+.lancar-resultado {
+  max-height: 220px;
+  overflow-y: auto;
+}

@@ -1355,7 +1355,8 @@
     "corpoDoErroPonto": "writable",
     "aprovarPendentesComRostoConferido": "writable",
     "enviarBatidaTabletAgora": "writable",
-    "buscarPessoaLancar": "writable"
+    "buscarPessoaLancar": "writable",
+    "marcarVariosLancar": "writable"
   },
   "rules": {
     "no-unused-vars": "off",

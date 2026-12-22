@@ -77,6 +77,37 @@ function buscarPessoaLancar(texto) {
   }
 }
 
+// v0.144.8: marcar muita gente de uma vez. 'todos' = todos da lista (respeita a busca); 'nenhum' = desmarca;
+// 'semBatida' = só quem não tem nenhuma batida no dia escolhido (usa as batidas da Conferência; busca o dia se precisar).
+async function marcarVariosLancar(modo) {
+  const lista = pessoasParaLancar();
+  if (modo === 'nenhum') _lancar.ids = [];
+  else if (modo === 'todos') _lancar.ids = [...new Set([..._lancar.ids, ...lista.map((c) => c.perfilId)])];
+  else if (modo === 'semBatida') {
+    const campoDia = typeof document !== 'undefined' ? document.getElementById('lancar-dia') : null;
+    if (campoDia && campoDia.value) _lancar.dataRef = campoDia.value;
+    const dia = _lancar.dataRef;
+    if (!dia) return showToast('Escolha o dia primeiro.', 'error');
+    // as batidas da Conferência têm de cobrir esse dia
+    if (!(_confInicio <= dia && dia <= _confFim) || _confCarregando) {
+      _confInicio = dia;
+      _confFim = dia;
+      await carregarConferencia();
+    }
+    const bateram = new Set(
+      (_confRegistros || []).filter((r) => dataLocalISO(new Date(r.registrado_em)) === dia).map((r) => r.perfil_id)
+    );
+    _lancar.ids = lista.filter((c) => !bateram.has(c.perfilId)).map((c) => c.perfilId);
+    showToast(
+      _lancar.ids.length
+        ? `${_lancar.ids.length === 1 ? '1 pessoa' : `${_lancar.ids.length} pessoas`} sem nenhuma batida nesse dia.`
+        : 'Todo mundo tem batida nesse dia.',
+      'success'
+    );
+  }
+  render();
+}
+
 function marcarPessoaLancar(perfilId, marcado) {
   const set = new Set(_lancar.ids);
   if (marcado) set.add(perfilId);
@@ -84,6 +115,9 @@ function marcarPessoaLancar(perfilId, marcado) {
   _lancar.ids = [...set];
   const n = document.getElementById('lancar-qtd');
   if (n) n.textContent = textoQtdLancar();
+  const b = document.getElementById('lancar-btn');
+  if (b && !_lancar.salvando)
+    b.textContent = _lancar.ids.length > 1 ? `Lançar para ${_lancar.ids.length} pessoas` : 'Lançar batida';
 }
 
 function textoQtdLancar() {
@@ -116,8 +150,12 @@ async function salvarLancamentoRh() {
   _lancar.resultado = [];
   render();
   const nomeDe = (pid) => ((state.colaboradores || []).find((c) => c.perfilId === pid) || {}).nome || 'Pessoa';
-  for (const perfilId of _lancar.ids) {
+  // v0.144.8: 4 de cada vez (com muita gente, uma por uma demorava), mostrando o andamento
+  const fila = [..._lancar.ids];
+  const total = fila.length;
+  const lancarUma = async (perfilId) => {
     let ok = false;
+    let pulado = false;
     let msg = '';
     try {
       const { data, error } = await sb.functions.invoke('ponto', {
@@ -130,13 +168,17 @@ async function salvarLancamentoRh() {
           motivo: _lancar.motivo.trim(),
         },
       });
-      if (error) msg = typeof mensagemDeErroFuncao === 'function' ? await mensagemDeErroFuncao(error) : error.message;
-      else if (data && data.registrado) ok = true;
-      else msg = (data && data.error) || 'Não foi possível lançar.';
+      const corpo = error ? (typeof corpoDoErroPonto === 'function' ? await corpoDoErroPonto(error) : {}) : data || {};
+      if (!error && data && data.registrado) ok = true;
+      else {
+        msg = corpo.error || (error && error.message) || 'Não foi possível lançar.';
+        // já tem essa batida, ou ficaria fora de ordem: não é erro para tentar de novo, a pessoa é pulada
+        pulado = corpo.codigo === 'ja_existe' || corpo.codigo === 'fora_de_ordem';
+      }
     } catch (e) {
       msg = 'Sem conexão com o servidor. Tente de novo.';
     }
-    _lancar.resultado.push({ perfilId, nome: nomeDe(perfilId), ok, msg });
+    _lancar.resultado.push({ perfilId, nome: nomeDe(perfilId), ok, pulado, msg });
     if (ok)
       registrarAuditoria('ponto.batida_lancada_rh', {
         perfilId,
@@ -145,10 +187,19 @@ async function salvarLancamentoRh() {
         marcacao: _lancar.marcacao,
         motivo: _lancar.motivo.trim(),
       });
-  }
+    const prog = typeof document !== 'undefined' ? document.getElementById('lancar-andamento') : null;
+    if (prog) prog.textContent = `Lançando… ${_lancar.resultado.length} de ${total}`;
+  };
+  const trabalhador = async () => {
+    while (fila.length) await lancarUma(fila.shift());
+  };
+  await Promise.all(Array.from({ length: Math.min(4, total) }, trabalhador));
+  // mantém a ordem em que estavam marcadas
+  const ordem = new Map(_lancar.ids.map((id, i) => [id, i]));
+  _lancar.resultado.sort((a, b) => ordem.get(a.perfilId) - ordem.get(b.perfilId));
   _lancar.salvando = false;
-  // quem deu certo sai da lista marcada; quem falhou continua, para tentar de novo
-  _lancar.ids = _lancar.resultado.filter((r) => !r.ok).map((r) => r.perfilId);
+  // quem deu certo ou foi pulado sai da lista marcada; quem falhou (internet, servidor) continua, para tentar de novo
+  _lancar.ids = _lancar.resultado.filter((r) => !r.ok && !r.pulado).map((r) => r.perfilId);
   const certos = _lancar.resultado.filter((r) => r.ok).length;
   if (certos) {
     showToast(certos === 1 ? 'Batida lançada.' : `${certos} batidas lançadas.`, 'success');
@@ -166,17 +217,21 @@ function renderLancarBatidaRh() {
     </div>`;
   const pessoas = pessoasParaLancar();
   const marcadas = new Set(_lancar.ids);
+  const qtd = (f) => _lancar.resultado.filter(f).length;
+  const resumo = _lancar.resultado.length
+    ? `<div class="lancar-resumo"><b>${qtd((r) => r.ok)}</b> lançadas · <b>${qtd((r) => r.pulado)}</b> puladas (já tinham a batida) · <b>${qtd((r) => !r.ok && !r.pulado)}</b> com erro</div>`
+    : '';
   const resultado = _lancar.resultado.length
-    ? `<div class="lancar-resultado">${_lancar.resultado
+    ? `${resumo}<div class="lancar-resultado">${_lancar.resultado
         .map(
           (r) =>
-            `<div class="${r.ok ? 'lancar-ok' : 'lancar-erro'}">${r.ok ? '✓' : '✕'} <b>${escaparHtml(r.nome)}</b>: ${r.ok ? 'lançada' : escaparHtml(r.msg)}</div>`
+            `<div class="${r.ok ? 'lancar-ok' : r.pulado ? 'lancar-pulado' : 'lancar-erro'}">${r.ok ? '✓' : r.pulado ? '–' : '✕'} <b>${escaparHtml(r.nome)}</b>: ${r.ok ? 'lançada' : escaparHtml(r.pulado ? 'pulada, ' + r.msg.replace(/^[^:]*:\s*/, '') : r.msg)}</div>`
         )
         .join('')}</div>`
     : '';
   return `<div class="card lancar-card">
     <h3 style="margin-top:0;">Lançar batida</h3>
-    <p class="small-muted" style="margin-top:0;">Marque quem não conseguiu bater, escolha o dia, o horário e a marcação. Todas as marcadas recebem a mesma batida.</p>
+    <p class="small-muted" style="margin-top:0;">Marque quem não conseguiu bater, escolha o dia, o horário e a marcação. Todas as marcadas recebem a mesma batida. Quem já tem essa batida no dia é pulado, sem duplicar.</p>
     ${resultado}
     <div class="lancar-grade">
       <div>
@@ -192,6 +247,11 @@ function renderLancarBatidaRh() {
                 .join('')
             : '<div class="small-muted">Ninguém com acesso ao ponto encontrado.</div>'
         }</div>
+        <div class="lancar-marcar-varios">
+          <button class="btn btn-ghost btn-sm" onclick="marcarVariosLancar('todos')">Marcar todos</button>
+          <button class="btn btn-ghost btn-sm" onclick="marcarVariosLancar('semBatida')">Só quem não bateu nesse dia</button>
+          <button class="btn btn-ghost btn-sm" onclick="marcarVariosLancar('nenhum')">Desmarcar</button>
+        </div>
         <div id="lancar-qtd" class="small-muted">${textoQtdLancar()}</div>
       </div>
       <div>
@@ -204,7 +264,8 @@ function renderLancarBatidaRh() {
       </div>
     </div>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;">
-      <button class="btn btn-primary" ${_lancar.salvando ? 'disabled' : ''} onclick="salvarLancamentoRh()">${_lancar.salvando ? 'Lançando…' : 'Lançar batida'}</button>
+      <button id="lancar-btn" class="btn btn-primary" ${_lancar.salvando ? 'disabled' : ''} onclick="salvarLancamentoRh()">${_lancar.salvando ? 'Lançando…' : _lancar.ids.length > 1 ? `Lançar para ${_lancar.ids.length} pessoas` : 'Lançar batida'}</button>
+      <span id="lancar-andamento" class="small-muted" style="align-self:center;"></span>
       <button class="btn btn-ghost" onclick="fecharLancarBatidaRh()">Fechar</button>
     </div>
   </div>`;

@@ -287,6 +287,27 @@ function conferirBatidaRh(b: any, agoraMs: number): { erro: string } | { dia: st
   if (quando < agoraMs - 62 * 86400000) return { erro: 'Só dá para lançar batidas dos últimos 2 meses.' };
   return { dia: b.dataRef, hora, min, tipo, motivo: motivo.slice(0, 300) };
 }
+// v0.144.8: onde a batida lançada pelo RH cairia no dia da pessoa. Recusa se já existe uma do mesmo tipo a até 5 min
+// (já foi lançada ou a pessoa bateu) ou se ficaria duas entradas ou duas saídas seguidas.
+function problemaNaOrdemDaBatidaRh(doDia: { tipo: string; registrado_em: string }[], tipo: string, quandoMs: number): { codigo: string; msg: string } | null {
+  const hora = (iso: string) => {
+    const m = minutosDoDiaLocal(iso);
+    return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  };
+  const nome = tipo === 'entrada' ? 'entrada' : 'saída';
+  if (doDia.some((r) => r.tipo === tipo && Math.abs(Date.parse(r.registrado_em) - quandoMs) <= 5 * 60000))
+    return { codigo: 'ja_existe', msg: `já tem uma batida de ${nome} perto desse horário.` };
+  const antes = doDia.filter((r) => Date.parse(r.registrado_em) < quandoMs);
+  const depois = doDia.filter((r) => Date.parse(r.registrado_em) >= quandoMs);
+  const anterior = antes[antes.length - 1];
+  const seguinte = depois[0];
+  if (anterior && anterior.tipo === tipo)
+    return { codigo: 'fora_de_ordem', msg: `já tem uma ${nome} às ${hora(anterior.registrado_em)} antes desse horário.` };
+  if (!anterior && tipo === 'saida') return { codigo: 'fora_de_ordem', msg: 'não tem entrada antes desse horário. Lance a entrada primeiro.' };
+  if (seguinte && seguinte.tipo === tipo)
+    return { codigo: 'fora_de_ordem', msg: `já tem uma ${nome} às ${hora(seguinte.registrado_em)} depois desse horário.` };
+  return null;
+}
 // As 4 opções do tablet. No banco continua "entrada"/"saida" (o resto do sistema conta assim): saída para o almoço
 // é uma saída e a volta do almoço é uma entrada.
 // O tablet (filial ou matriz = null) e a pessoa (filial ativa dela ou matriz = null) têm de ser o mesmo lugar.
@@ -1043,17 +1064,18 @@ serve(async (req: Request) => {
         .maybeSingle();
       if (fechada && !fechada.reaberto) return jsonResponse({ error: 'Este mês já está fechado. Reabra a competência antes de lançar a batida.' }, 409);
       const quando = localParaUtc(c.dia, c.hora, c.min);
-      // a mesma batida já existe (lançada duas vezes, ou a pessoa conseguiu bater)? Não duplica.
-      const { data: perto } = await ponto
+      // v0.144.8: as batidas desse dia da pessoa, para não duplicar e não quebrar a ordem (entrada, saída, entrada…).
+      // Importa quando o RH marca todo mundo de uma vez: quem já bateu não ganha uma batida a mais.
+      const { data: doDia } = await ponto
         .from('registros_ponto')
-        .select('id')
+        .select('tipo, registrado_em')
         .eq('empresa_id', perfil.empresa_id)
         .eq('perfil_id', pessoa.id)
-        .eq('tipo', c.tipo)
-        .gte('registrado_em', new Date(quando.getTime() - 5 * 60000).toISOString())
-        .lte('registrado_em', new Date(quando.getTime() + 5 * 60000).toISOString())
-        .limit(1);
-      if (perto && perto.length) return jsonResponse({ error: `${pessoa.nome} já tem uma batida de ${c.tipo === 'entrada' ? 'entrada' : 'saída'} perto desse horário.`, codigo: 'ja_existe' }, 409);
+        .gte('registrado_em', localParaUtc(c.dia, 0, 0).toISOString())
+        .lt('registrado_em', new Date(localParaUtc(c.dia, 0, 0).getTime() + 86400000).toISOString())
+        .order('registrado_em', { ascending: true });
+      const problemaOrdem = problemaNaOrdemDaBatidaRh(doDia || [], c.tipo, quando.getTime());
+      if (problemaOrdem) return jsonResponse({ error: `${pessoa.nome}: ${problemaOrdem.msg}`, codigo: problemaOrdem.codigo }, 409);
       const { data, error } = await ponto
         .from('registros_ponto')
         .insert({

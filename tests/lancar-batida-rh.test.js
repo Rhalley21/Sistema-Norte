@@ -23,7 +23,7 @@ function trecho(ini, fim) {
   return SERVIDOR.slice(a, b);
 }
 function regraServidor() {
-  const ctx = vm.createContext({ Date, Number, Math });
+  const ctx = vm.createContext({ Date, Number, Math, String });
   const fuso = SERVIDOR.match(/const FUSO_MIN = [^;]+;/)[0];
   const src =
     fuso +
@@ -32,6 +32,10 @@ function regraServidor() {
     trecho('const MARCACOES_TABLET', '\n') +
     '\n' +
     trecho('function conferirBatidaRh(', '\n}\n') +
+    '\n}\n' +
+    trecho('function minutosDoDiaLocal(', '\n}\n') +
+    '\n}\n' +
+    trecho('function problemaNaOrdemDaBatidaRh(', '\n}\n') +
     '\n}\n';
   vm.runInContext(nodeModule.stripTypeScriptTypes(src.replace(/^const /gm, 'var ')), ctx);
   return ctx;
@@ -74,7 +78,7 @@ test('servidor: só RH/Admin/responsável da filial, pessoa da empresa e da fili
   assert.match(a, /const pessoa = await pessoaDaEmpresa\(body\.perfilId\);/);
   assert.match(a, /if \(!podeCuidarDe\(esc, pessoa\.id\)\) return jsonResponse/);
   assert.match(a, /competencias_fechadas[\s\S]*if \(fechada && !fechada\.reaberto\) return jsonResponse/);
-  assert.match(a, /codigo: 'ja_existe'/);
+  assert.match(a, /problemaNaOrdemDaBatidaRh\(doDia \|\| \[\], c\.tipo, quando\.getTime\(\)\)/);
   assert.match(a, /origem: 'rh',/);
   assert.match(a, /registrado_por: perfil\.id,/);
   assert.match(a, /empresa_id: perfil\.empresa_id,/);
@@ -171,4 +175,80 @@ test('Conferência: mostra o botão Lançar batida e marca a batida como "Lança
   assert.match(ler('js/32-page-conferencia-ponto.js'), /renderLancarBatidaRh\(\)/);
   const app = ler('app.html');
   assert.ok(app.indexOf('js/69-lancar-batida-rh.js') > app.indexOf('js/68-tablet-sem-internet.js'));
+});
+
+test('servidor: quem já bateu é pulado; não deixa duas entradas ou duas saídas seguidas', semTs, () => {
+  const r = regraServidor();
+  const em = (h) => Date.parse(`2026-12-22T${h}:00-03:00`);
+  const b = (tipo, h) => ({ tipo, registrado_em: new Date(em(h)).toISOString() });
+  const p = (dia, tipo, h) => plano(r.problemaNaOrdemDaBatidaRh(dia, tipo, em(h)));
+  assert.equal(p([], 'entrada', '08:00'), null); // não bateu nada: lança
+  assert.equal(p([b('entrada', '08:03')], 'entrada', '08:00').codigo, 'ja_existe');
+  const dupla = p([b('entrada', '08:20')], 'entrada', '08:00');
+  assert.equal(dupla.codigo, 'fora_de_ordem');
+  assert.match(dupla.msg, /entrada às 08:20 depois/);
+  assert.match(p([b('entrada', '07:50')], 'entrada', '08:00').msg, /entrada às 07:50 antes/);
+  assert.match(p([], 'saida', '12:00').msg, /Lance a entrada primeiro/);
+  assert.equal(p([b('entrada', '08:00')], 'saida', '12:00'), null);
+  assert.equal(p([b('entrada', '08:00'), b('saida', '12:00'), b('saida', '18:00')], 'entrada', '13:00'), null);
+  assert.equal(p([b('entrada', '08:00'), b('saida', '12:00')], 'saida', '18:00').codigo, 'fora_de_ordem');
+});
+
+test('tela: Marcar todos, Desmarcar e Só quem não bateu nesse dia', async () => {
+  const m = montar();
+  m.run(
+    "_confInicio='2026-12-22'; _confFim='2026-12-22'; _confCarregando=false; _confRegistros=[{perfil_id:'p2', registrado_em:'2026-12-22T11:20:00Z'}]; abrirLancarBatidaRh(); _lancar.dataRef='2026-12-22';"
+  );
+  await m.runA("await marcarVariosLancar('todos');");
+  assert.deepEqual(plano(m.run('_lancar.ids')).sort(), ['p1', 'p2']);
+  await m.runA("await marcarVariosLancar('nenhum');");
+  assert.deepEqual(plano(m.run('_lancar.ids')), []);
+  await m.runA("await marcarVariosLancar('semBatida');");
+  assert.deepEqual(plano(m.run('_lancar.ids')), ['p1']); // Ana (p2) já bateu
+  // outro dia: busca as batidas desse dia antes de marcar
+  let buscou = 0;
+  m.ctx.carregarConferencia = async () => {
+    buscou++;
+    m.run('_confRegistros=[]');
+  };
+  m.run("_lancar.dataRef='2026-12-21';");
+  await m.runA("await marcarVariosLancar('semBatida');");
+  assert.equal(buscou, 1);
+  assert.equal(m.run('_confInicio'), '2026-12-21');
+  assert.deepEqual(plano(m.run('_lancar.ids')).sort(), ['p1', 'p2']);
+  assert.match(m.run('renderLancarBatidaRh()'), /Lançar para 2 pessoas/);
+});
+
+test('tela: quem já tinha a batida aparece como pulada e não fica marcado', async () => {
+  const m = montar();
+  m.ctx.sb = {
+    functions: {
+      invoke: async (_n, { body }) =>
+        body.perfilId === 'p2'
+          ? {
+              data: null,
+              error: {
+                context: {
+                  json: async () => ({
+                    error: 'Ana: já tem uma batida de entrada perto desse horário.',
+                    codigo: 'ja_existe',
+                  }),
+                },
+              },
+            }
+          : { data: { registrado: true } },
+    },
+  };
+  m.ctx.corpoDoErroPonto = async (e) => e.context.json();
+  m.run("abrirLancarBatidaRh(); _lancar.ids=['p1','p2']; _lancar.dataRef='2026-12-22'; _lancar.hora='08:00';");
+  m.ctx.Date = class extends Date {
+    constructor(...a) {
+      super(...(a.length ? a : ['2026-12-22T14:58:00']));
+    }
+  };
+  await m.runA('await salvarLancamentoRh();');
+  assert.deepEqual(plano(m.run('_lancar.ids')), []);
+  const h = m.run('renderLancarBatidaRh()');
+  assert.match(h, /<b>1<\/b> lançadas · <b>1<\/b> puladas/);
+  assert.match(h, /– <b>Ana<\/b>: pulada, já tem uma batida de entrada/);
 });
