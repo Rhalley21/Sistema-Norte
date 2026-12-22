@@ -3235,8 +3235,8 @@ td.col-acoes {
 }
 .tab-oval {
   position: absolute;
-  inset: 12% 28%;
-  border: 3px solid rgba(255, 255, 255, 0.85);
+  inset: 5% 21%; /* v0.144.6: círculo maior (antes 12% 28%) */
+  border: 4px solid rgba(255, 255, 255, 0.85);
   border-radius: 50%;
   pointer-events: none;
 }
@@ -3625,8 +3625,8 @@ td.col-acoes {
 /* v0.144.3: enquadramento do rosto no tablet — câmera maior, círculo que muda de cor e passos 1 e 2 */
 .tablet-ponto .tab-video-moldura {
   /* v0.144.4: maior possível sem empurrar o botão "Tirar a foto assim" para fora da tela (tablet deitado) */
-  max-width: clamp(280px, calc((100vh - 430px) * 4 / 3), 640px);
-  max-width: clamp(280px, calc((100dvh - 430px) * 4 / 3), 640px);
+  max-width: clamp(280px, calc((100vh - 360px) * 4 / 3), 640px);
+  max-width: clamp(280px, calc((100dvh - 360px) * 4 / 3), 640px);
 }
 .tab-oval {
   transition:

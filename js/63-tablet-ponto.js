@@ -953,11 +953,6 @@ function renderTelaTablet() {
       <div class="tab-camera">
         <h2>${escaparHtml(t.pessoa?.nome || '')}</h2>
         ${!cadastro && marcacaoTablet(t.marcacao) ? `<div class="tab-marcacao-escolhida">${escaparHtml(marcacaoTablet(t.marcacao).rotulo)}</div>` : ''}
-        ${
-          !cadastro
-            ? `<div class="tab-passos-vivo" aria-hidden="true"><span id="tab-passo-frente" class="tab-passo agora"><b>1</b> Olhe para a câmera</span><span id="tab-passo-virar" class="tab-passo"><b>2</b> Vire o rosto devagar</span></div>`
-            : ''
-        }
         ${cadastro ? `<div class="small-muted">Cadastro do rosto · <span id="tab-passos">${t.amostras.length} de ${PASSOS_CADASTRO.length}</span></div>` : ''}
         <div class="tab-video-moldura"><video id="tab-video" playsinline muted autoplay></video><div id="tab-oval" class="tab-oval" aria-hidden="true"></div>${!cadastro ? '<div id="tab-seta-virar" class="tab-seta-virar" aria-hidden="true" hidden>⟷</div>' : ''}</div>
         <div id="tab-msg" class="tab-msg" role="status" aria-live="polite">${escaparHtml(t.msg)}</div>

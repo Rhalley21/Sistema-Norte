@@ -135,7 +135,7 @@ test('prova de vida: o tablet usa o passo em cada leitura; a leitura devolve o g
   assert.match(t, /_tab\.vivo = null; \/\/ prova de vida/);
   const m = montar();
   m.run("_tab.pessoa = { perfilId: 'p', nome: 'Ana' }; _tab.marcacao = 'entrada'; _tab.tela = 'camera';");
-  assert.match(m.run('renderTelaTablet()'), /Vire o rosto devagar/);
+  assert.doesNotMatch(m.run('renderTelaTablet()'), /tab-passos-vivo/);
   m.run("_tab.tela = 'falhou'; _tab.falha = 'nao_leu';");
   assert.match(m.run('renderTelaTablet()'), /foto não vale/);
 });
@@ -398,8 +398,7 @@ test('0.144.3 tela da câmera: passos 1 e 2, círculo com id e seta de virar', (
   const m = montar();
   m.run("_tab.pessoa = { perfilId: 'p', nome: 'Ana' }; _tab.marcacao = 'entrada'; _tab.tela = 'camera';");
   const h = m.run('renderTelaTablet()');
-  assert.match(h, /id="tab-passo-frente"/);
-  assert.match(h, /id="tab-passo-virar"/);
+  assert.doesNotMatch(h, /tab-passos-vivo|Olhe para a câmera<\/span>/); // v0.144.6: sem os passos 1 e 2 na tela
   assert.match(h, /id="tab-oval"/);
   assert.match(h, /id="tab-seta-virar"/);
   assert.equal(m.run("classeDoCirculo('Agora vire o rosto devagar para o lado.')"), 'tab-oval-ok');
