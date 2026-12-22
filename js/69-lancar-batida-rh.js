@@ -30,11 +30,6 @@ function novoLancamentoRh() {
   };
 }
 
-function hojeLocalISO() {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 function abrirLancarBatidaRh() {
   _lancar = { ...novoLancamentoRh(), aberto: true, dataRef: hojeLocalISO(), motivo: 'O tablet não registrou a batida' };
   render();
@@ -64,6 +59,22 @@ function pessoasParaLancar() {
           .includes(b)
     )
     .sort((a, z) => String(a.nome || '').localeCompare(String(z.nome || '')));
+}
+
+// Filtra a lista a cada letra e devolve o cursor para o fim da busca (a tela é redesenhada).
+function buscarPessoaLancar(texto) {
+  _lancar.busca = texto;
+  render();
+  const campo = typeof document !== 'undefined' ? document.getElementById('lancar-busca') : null;
+  if (campo) {
+    campo.focus();
+    const fim = campo.value.length;
+    try {
+      campo.setSelectionRange(fim, fim);
+    } catch (e) {
+      /* tipo de campo sem cursor */
+    }
+  }
 }
 
 function marcarPessoaLancar(perfilId, marcado) {
@@ -170,7 +181,7 @@ function renderLancarBatidaRh() {
     <div class="lancar-grade">
       <div>
         <div class="field"><label for="lancar-busca">Pessoas</label>
-          <input id="lancar-busca" type="search" placeholder="Buscar pelo nome" value="${escaparHtml(_lancar.busca)}" oninput="_lancar.busca=this.value;render();document.getElementById('lancar-busca')?.focus();"></div>
+          <input id="lancar-busca" type="search" placeholder="Buscar pelo nome" value="${escaparHtml(_lancar.busca)}" oninput="buscarPessoaLancar(this.value)"></div>
         <div class="lancar-pessoas">${
           pessoas.length
             ? pessoas

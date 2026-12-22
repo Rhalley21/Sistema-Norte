@@ -442,3 +442,33 @@ test('0.144.5 PIN errado (HTTP 4xx) mostra o motivo do servidor', async () => {
   const r = await m.runA('return await pinConfereNoServidor("1234");');
   assert.equal(r.erro, 'PIN errado. Restam 2 tentativas.');
 });
+
+test('0.144.7 uma batida por vez: tocar em Tirar foto durante um envio não manda outra', async () => {
+  const m = montar();
+  Object.assign(m.ctx, { clearInterval: () => {}, clearTimeout: () => {}, setTimeout: () => 0 });
+  let soltar;
+  const espera = new Promise((r) => (soltar = r));
+  let chamadas = 0;
+  m.ctx.sb = {
+    functions: {
+      invoke: async () => {
+        chamadas++;
+        await espera;
+        return {
+          data: { registrado: true, registro: { tipo: 'entrada', registrado_em: '2026-12-22T11:00:00Z' }, nome: 'Ana' },
+        };
+      },
+    },
+  };
+  m.run(
+    "_tab.pessoa = { perfilId: 'p1', nome: 'Ana' }; _tab.marcacao = 'entrada'; _tab.tela = 'falhou'; _tab.ultimaFoto = 'data:image/jpeg;base64,AAA';"
+  );
+  const primeira = m.runA("await enviarBatidaTablet({ descritor: null, foto: 'data:image/jpeg;base64,AAA' });");
+  await m.runA('await baterComFotoAssim();');
+  await m.runA("await enviarBatidaTablet({ descritor: null, foto: 'data:image/jpeg;base64,BBB' });");
+  soltar();
+  await primeira;
+  assert.equal(chamadas, 1);
+  assert.equal(m.run('_tab.tela'), 'resultado');
+  assert.equal(m.run('_tab.enviando'), false);
+});

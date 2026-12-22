@@ -1353,7 +1353,9 @@
     "salvarLancamentoRh": "writable",
     "renderLancarBatidaRh": "writable",
     "corpoDoErroPonto": "writable",
-    "aprovarPendentesComRostoConferido": "writable"
+    "aprovarPendentesComRostoConferido": "writable",
+    "enviarBatidaTabletAgora": "writable",
+    "buscarPessoaLancar": "writable"
   },
   "rules": {
     "no-unused-vars": "off",

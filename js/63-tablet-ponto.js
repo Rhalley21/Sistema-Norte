@@ -609,6 +609,7 @@ async function iniciarLeituraTablet() {
     _tab.ocupado = true;
     try {
       const lido = await lerRostoTablet(video);
+      if (_tab.enviando || _tab.tela !== 'camera') return; // tocaram em "Tirar foto" durante a leitura
       if (lido && lido.descritor) _tab.ultimoDescritor = lido.descritor; // para "Tirar a foto assim"
       const passo = passoProvaDeVida(_tab.vivo, lido);
       _tab.vivo = passo.estado;
@@ -633,7 +634,7 @@ function mostrarBotaoFotoAssim() {
 // v0.144.4: a pessoa não conseguiu (enquadrar, virar o rosto, ou o rosto não conferiu): tira a foto como estiver e
 // registra a batida "a conferir". O RH vê a foto em "Fotos do ponto a conferir" e aprova ou recusa.
 async function baterComFotoAssim() {
-  if (!_tab.pessoa || _tab.enviandoFotoAssim) return;
+  if (!_tab.pessoa || _tab.enviandoFotoAssim || _tab.enviando) return;
   let foto = _tab.ultimaFoto || null;
   const video = typeof document !== 'undefined' ? document.getElementById('tab-video') : null;
   try {
@@ -670,7 +671,19 @@ async function corpoDoErroPonto(error) {
   }
   return {};
 }
-async function enviarBatidaTablet({ descritor, foto, assim = false }) {
+// v0.144.7: uma batida por vez. Sem isso, tocar em "Tirar foto" enquanto a leitura automática do rosto terminava
+// mandava duas batidas (a segunda voltava "fora de ordem" e trocava a tela de "registrada" pela de erro).
+async function enviarBatidaTablet(dados) {
+  if (_tab.enviando) return;
+  _tab.enviando = true;
+  clearTimeout(_tabLimite); // já está enviando: o tempo de espera do rosto não vale mais
+  try {
+    return await enviarBatidaTabletAgora(dados);
+  } finally {
+    _tab.enviando = false;
+  }
+}
+async function enviarBatidaTabletAgora({ descritor, foto, assim = false }) {
   _tab.ultimaFoto = foto;
   // v0.143.0: sem internet, o rosto já foi lido aqui no tablet; a batida fica guardada e vai quando a internet voltar
   if (typeof semInternetAgora === 'function' && semInternetAgora())
