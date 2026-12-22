@@ -614,15 +614,13 @@ async function iniciarLeituraTablet() {
   }
   if (!video) return;
   mensagemCameraTablet('Olhe de frente para a câmera.');
-  _tabLimite = setTimeout(() => {
-    if (_tab.tela === 'camera') irParaFalhaTablet('nao_leu');
-  }, TABLET_ESPERA_ROSTO_MS);
+  armarEsperaRostoTablet();
   const lerAgora = async () => {
-    if (_tab.ocupado || _tab.tela !== 'camera') return;
+    if (_tab.ocupado || _tab.enviandoFotoAssim || _tab.tela !== 'camera') return;
     _tab.ocupado = true;
     try {
       const lido = await lerRostoTablet(video);
-      if (_tab.enviando || _tab.tela !== 'camera') return; // tocaram em "Tirar foto" durante a leitura
+      if (_tab.enviando || _tab.enviandoFotoAssim || _tab.tela !== 'camera') return; // tocaram em "Tirar foto" durante a leitura
       if (lido && lido.descritor) _tab.ultimoDescritor = lido.descritor; // para "Tirar a foto assim"
       const passo = passoProvaDeVida(_tab.vivo, lido);
       _tab.vivo = passo.estado;
@@ -638,6 +636,14 @@ async function iniciarLeituraTablet() {
   _tabLaco = setInterval(lerAgora, 450);
   lerAgora(); // a primeira leitura já, sem esperar o primeiro intervalo
 }
+// Tempo máximo na câmera sem conseguir registrar. v0.144.10: volta a contar depois de um "rosto não confere" (antes
+// ficava desligado e, se a pessoa saísse da frente, a câmera ficava aberta com o nome dela para sempre).
+function armarEsperaRostoTablet() {
+  clearTimeout(_tabLimite);
+  _tabLimite = setTimeout(() => {
+    if (_tab.tela === 'camera' && !_tab.enviando) irParaFalhaTablet('nao_leu');
+  }, TABLET_ESPERA_ROSTO_MS);
+}
 function mostrarBotaoFotoAssim() {
   if (_tab.tela !== 'camera' || typeof document === 'undefined') return;
   _tab.botaoFoto = true;
@@ -648,21 +654,37 @@ function mostrarBotaoFotoAssim() {
 // registra a batida "a conferir". O RH vê a foto em "Fotos do ponto a conferir" e aprova ou recusa.
 async function baterComFotoAssim() {
   if (!_tab.pessoa || _tab.enviandoFotoAssim || _tab.enviando) return;
+  _tab.enviandoFotoAssim = true;
+  // v0.144.10: a foto e o rosto saem do MESMO instante (antes o rosto podia ser de uma leitura anterior, de outra
+  // pessoa que estava na frente, e a batida entrava como "rosto confere" sem o RH ver). Na tela de erro (câmera já
+  // desligada) vai só a foto, e o RH confere.
   let foto = _tab.ultimaFoto || null;
+  let descritor = null;
   const video = typeof document !== 'undefined' ? document.getElementById('tab-video') : null;
   try {
-    if (_tab.tela === 'camera' && video && video.videoWidth) foto = fotoDoVideo(video);
+    if (_tab.tela === 'camera' && video && video.videoWidth) {
+      clearInterval(_tabLaco);
+      let lido = null;
+      try {
+        lido = await lerRostoTablet(video);
+      } catch (e) {
+        lido = null;
+      }
+      if (lido && lido.descritor && lido.foto) {
+        foto = lido.foto;
+        descritor = lido.descritor;
+      } else foto = fotoDoVideo(video);
+    }
   } catch (e) {
     /* fica com a última foto */
   }
   if (!foto) {
+    _tab.enviandoFotoAssim = false;
     if (_tab.tela === 'camera') return mensagemCameraTablet('Espere a câmera abrir e toque de novo em Tirar foto.');
     _tab.tela = 'lista';
     _tab.msg = 'A câmera não mandou a foto. Tente de novo.';
     return render();
   }
-  const descritor = (_tab.vivo && _tab.vivo.frontal && _tab.vivo.frontal.descritor) || _tab.ultimoDescritor || null;
-  _tab.enviandoFotoAssim = true;
   clearInterval(_tabLaco);
   clearTimeout(_tabLimite);
   clearTimeout(_tabBotaoFoto);
@@ -694,6 +716,7 @@ async function enviarBatidaTablet(dados) {
     return await enviarBatidaTabletAgora(dados);
   } finally {
     _tab.enviando = false;
+    if (_tab.tela === 'camera' && !_tab.enviandoFotoAssim) armarEsperaRostoTablet(); // continua lendo: volta a contar
   }
 }
 async function enviarBatidaTabletAgora({ descritor, foto, assim = false }) {

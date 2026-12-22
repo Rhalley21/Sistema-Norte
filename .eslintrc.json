@@ -1357,7 +1357,8 @@
     "enviarBatidaTabletAgora": "writable",
     "buscarPessoaLancar": "writable",
     "marcarVariosLancar": "writable",
-    "TABLET_PEDIR_GIRO": "writable"
+    "TABLET_PEDIR_GIRO": "writable",
+    "armarEsperaRostoTablet": "writable"
   },
   "rules": {
     "no-unused-vars": "off",

@@ -503,3 +503,51 @@ test('0.144.9 servidor: Tirar foto com o rosto que confere entra direto; sem con
   assert.equal(ctx.decidirFotoAssim(false, null).pendente, true);
   assert.equal(ctx.decidirFotoAssim(true, null).pendente, true);
 });
+
+test('0.144.10 Tirar foto: foto e rosto do mesmo instante; na tela de erro vai só a foto', async () => {
+  const m = montar();
+  Object.assign(m.ctx, { clearInterval: () => {}, clearTimeout: () => {}, setTimeout: () => 0 });
+  const enviados = [];
+  m.ctx.sb = {
+    functions: {
+      invoke: async (_n, { body }) => {
+        enviados.push(plano(body));
+        return {
+          data: { registrado: true, registro: { tipo: 'entrada', registrado_em: '2026-12-22T11:00:00Z' }, nome: 'Ana' },
+        };
+      },
+    },
+  };
+  m.ctx.document = { getElementById: (id) => (id === 'tab-video' ? { videoWidth: 640 } : null) };
+  m.ctx.lerRostoTablet = async () => ({ descritor: [9, 9], foto: 'data:image/jpeg;base64,AGORA' });
+  m.run(
+    "_tab.pessoa = { perfilId: 'p1', nome: 'Ana' }; _tab.marcacao = 'entrada'; _tab.tela = 'camera'; _tab.ultimoDescritor = [1, 1];"
+  );
+  await m.runA('await baterComFotoAssim();');
+  assert.deepEqual(enviados[0].descritor, [9, 9]);
+  assert.equal(enviados[0].fotoBase64, 'data:image/jpeg;base64,AGORA');
+  // tela de erro: câmera desligada -> só a foto guardada, sem rosto antigo
+  m.run(
+    "_tab.tela = 'falhou'; _tab.falha = 'nao_leu'; _tab.ultimaFoto = 'data:image/jpeg;base64,ANTES'; _tab.ultimoDescritor = [1, 1];"
+  );
+  await m.runA('await baterComFotoAssim();');
+  assert.equal(enviados[1].descritor, null);
+  assert.equal(enviados[1].fotoAssim, true);
+});
+
+test('0.144.10 depois de "rosto não confere" o tempo de espera volta a contar', async () => {
+  const m = montar();
+  const timers = [];
+  Object.assign(m.ctx, {
+    clearInterval: () => {},
+    clearTimeout: () => {},
+    setTimeout: (f, ms) => (timers.push(ms), ms === 1200 && f(), 0),
+  });
+  m.ctx.sb = { functions: { invoke: async () => ({ data: { registrado: false, motivo: 'rosto_diferente' } }) } };
+  m.run(
+    "_tab.pessoa = { perfilId: 'p1', nome: 'Ana' }; _tab.marcacao = 'entrada'; _tab.tela = 'camera'; _tab.tentativas = 0;"
+  );
+  await m.runA("await enviarBatidaTablet({ descritor: [1], foto: 'data:image/jpeg;base64,A' });");
+  assert.equal(m.run('_tab.tela'), 'camera');
+  assert.ok(timers.includes(m.run('TABLET_ESPERA_ROSTO_MS')), 'rearmou a espera');
+});
